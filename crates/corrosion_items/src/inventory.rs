@@ -171,6 +171,53 @@ impl Inventory {
     }
 }
 
+/// Moves (merges or swaps) items between two different inventories, e.g. a
+/// player's main inventory and a storage box. Mirrors `PlayerInventory::move_item`.
+pub fn transfer(reg: &ItemRegistry, src: &mut Inventory, src_idx: usize, dst: &mut Inventory, dst_idx: usize, amount: Option<u16>) -> bool {
+    let Some(s) = src.get(src_idx).copied() else { return false };
+    if dst_idx >= dst.len() {
+        return false;
+    }
+    let amount = amount.unwrap_or(s.count).clamp(1, s.count);
+    match dst.slots[dst_idx] {
+        None => {
+            if let Some(moved) = src.take(src_idx, amount) {
+                dst.slots[dst_idx] = Some(moved);
+            }
+            true
+        }
+        Some(d) if d.can_merge(&s, reg) => {
+            let n = amount.min(reg.max_stack(d.item) - d.count);
+            if n > 0 {
+                src.take(src_idx, n);
+                if let Some(t) = dst.slots[dst_idx].as_mut() {
+                    t.count += n;
+                }
+            }
+            true
+        }
+        Some(d) => {
+            if amount < s.count {
+                return false;
+            }
+            dst.slots[dst_idx] = Some(s);
+            src.slots[src_idx] = Some(d);
+            true
+        }
+    }
+}
+
+/// Moves items between two slots of the same inventory (merge, split or swap).
+pub fn move_within(reg: &ItemRegistry, inv: &mut Inventory, from: usize, to: usize, amount: Option<u16>) -> bool {
+    if from == to || from >= inv.len() || to >= inv.len() {
+        return false;
+    }
+    let mut tmp = Inventory { slots: vec![inv.slots[to].take()] };
+    let ok = transfer(reg, inv, from, &mut tmp, 0, amount);
+    inv.slots[to] = tmp.slots[0].take();
+    ok
+}
+
 /// Identifies one of the player's containers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ContainerId {
@@ -474,6 +521,25 @@ mod tests {
         // Swapping wood into the shirt slot must fail and leave everything intact.
         assert!(p.move_item(&r, SlotRef::new(ContainerId::Main, 1), torso, None).is_err());
         assert_eq!(p.wear.get(WearSlot::Torso.index()).unwrap().item, shirt);
+    }
+
+    #[test]
+    fn transfer_between_inventories_merges_and_swaps() {
+        let r = reg();
+        let wood = r.expect_id("wood");
+        let stone = r.expect_id("stone");
+        let mut a = Inventory::new(3);
+        let mut b = Inventory::new(3);
+        a.slots[0] = Some(ItemStack::new(wood, 100));
+        b.slots[1] = Some(ItemStack::new(wood, 50));
+        b.slots[2] = Some(ItemStack::new(stone, 7));
+        assert!(transfer(&r, &mut a, 0, &mut b, 1, Some(30)));
+        assert_eq!(a.count(wood), 70);
+        assert_eq!(b.get(1).unwrap().count, 80);
+        assert!(transfer(&r, &mut a, 0, &mut b, 2, None));
+        assert_eq!(a.get(0).unwrap().item, stone);
+        assert_eq!(b.get(2).unwrap().item, wood);
+        assert_eq!(a.count(wood) + b.count(wood), 150);
     }
 
     #[test]

@@ -87,6 +87,7 @@ pub fn spawn_slot(parent: &mut ChildSpawnerCommands, slot: SlotRef, highlight_ac
 
 fn refresh_slots(
     local: Option<Res<LocalState>>,
+    structures: Option<Res<crate::structures::ClientStructures>>,
     data: Res<Data>,
     icons: Option<Res<ItemIcons>>,
     mut slots: Query<(Ref<SlotView>, &Children, &mut BorderColor, &mut BackgroundColor)>,
@@ -97,12 +98,16 @@ fn refresh_slots(
     )>,
 ) {
     let (Some(local), Some(icons)) = (local, icons) else { return };
-    let changed = local.is_changed();
+    let changed = local.is_changed() || structures.as_ref().is_some_and(|s| s.is_changed());
+    let open = structures.as_ref().and_then(|s| s.open_container.clone());
     for (view, children, mut border, mut bg) in &mut slots {
         if !changed && !view.is_added() {
             continue;
         }
-        let stack = local.inventory.get(view.slot).copied();
+        let stack = match view.slot.container {
+            ContainerId::External(id) => open.as_ref().filter(|(o, _)| o.0 as u64 == id).and_then(|(_, inv)| inv.get(view.slot.index as usize)).copied(),
+            _ => local.inventory.get(view.slot).copied(),
+        };
         let active = view.highlight_active && view.slot.container == ContainerId::Hotbar && view.slot.index == local.active_slot as u16;
         border.set_all(if active { theme::ACCENT } else { Color::srgba(0.35, 0.32, 0.28, 0.5) });
         bg.0 = if active { Color::srgba(0.25, 0.17, 0.11, 0.85) } else { Color::srgba(0.12, 0.115, 0.105, 0.78) };

@@ -1,0 +1,287 @@
+//! Procedural meshes for building pieces (per kind and tier) and deployables.
+//!
+//! Pieces are modelled in their slot-local frame: the origin is the slot base
+//! (`Slot::local_base`), walls span local X (they are rotated 90° for X edges),
+//! and stairs rise along local +Z before their quarter-turn rotation.
+
+use bevy::math::Vec3;
+use corrosion_gameplay::building::{PieceKind, STOREY, Tier};
+use corrosion_gameplay::deployables::DeployableKind;
+use corrosion_shared::rng::Pcg32;
+
+use crate::models::MeshBuilder;
+
+fn shade(c: [f32; 3], k: f32) -> [f32; 3] {
+    [c[0] * k, c[1] * k, c[2] * k]
+}
+
+/// Axis-aligned box.
+pub fn cuboid(m: &mut MeshBuilder, a: Vec3, b: Vec3, color: [f32; 3]) {
+    let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+    m.quad(p(a.x, b.y, a.z), p(a.x, b.y, b.z), p(b.x, b.y, b.z), p(b.x, b.y, a.z), shade(color, 1.0));
+    m.quad(p(a.x, a.y, a.z), p(b.x, a.y, a.z), p(b.x, a.y, b.z), p(a.x, a.y, b.z), shade(color, 0.6));
+    m.quad(p(b.x, a.y, a.z), p(b.x, b.y, a.z), p(b.x, b.y, b.z), p(b.x, a.y, b.z), shade(color, 0.85));
+    m.quad(p(a.x, a.y, a.z), p(a.x, a.y, b.z), p(a.x, b.y, b.z), p(a.x, b.y, a.z), shade(color, 0.85));
+    m.quad(p(a.x, a.y, b.z), p(b.x, a.y, b.z), p(b.x, b.y, b.z), p(a.x, b.y, b.z), shade(color, 0.92));
+    m.quad(p(a.x, a.y, a.z), p(a.x, b.y, a.z), p(b.x, b.y, a.z), p(b.x, a.y, a.z), shade(color, 0.92));
+}
+
+const TWIG: [f32; 3] = [0.62, 0.52, 0.34];
+const WOOD: [f32; 3] = [0.5, 0.35, 0.21];
+const STONE: [f32; 3] = [0.56, 0.55, 0.52];
+const METAL: [f32; 3] = [0.42, 0.41, 0.4];
+const RUST: [f32; 3] = [0.5, 0.27, 0.13];
+
+/// Fills a box with tier-specific detail (sticks, planks, bricks, sheets).
+/// `along_x` chooses the direction planks run.
+pub fn panel(m: &mut MeshBuilder, a: Vec3, b: Vec3, tier: Tier, rng: &mut Pcg32, vertical_planks: bool) {
+    let size = b - a;
+    match tier {
+        Tier::Twig => {
+            // Sparse sticks with gaps plus two cross ties.
+            let along = if size.x >= size.z { 0 } else { 2 };
+            let len = size[along];
+            let n = (len / 0.4).ceil().max(2.0) as i32;
+            for k in 0..n {
+                let t0 = a[along] + len * (k as f32 + 0.2) / n as f32;
+                let t1 = t0 + len * 0.45 / n as f32;
+                let (mut lo, mut hi) = (a, b);
+                lo[along] = t0;
+                hi[along] = t1;
+                // Thin in depth too.
+                let depth_axis = if along == 0 { 2 } else { 0 };
+                let mid = (a[depth_axis] + b[depth_axis]) * 0.5;
+                if size.y > size[depth_axis] {
+                    lo[depth_axis] = mid - 0.04;
+                    hi[depth_axis] = mid + 0.04;
+                }
+                cuboid(m, lo, hi, shade(TWIG, rng.range(0.85, 1.1)));
+            }
+            if size.y > 0.5 {
+                for y in [0.3, 0.75] {
+                    let yy = a.y + size.y * y;
+                    cuboid(m, Vec3::new(a.x, yy - 0.04, a.z), Vec3::new(b.x, yy + 0.04, b.z), shade(TWIG, 0.8));
+                }
+            }
+        }
+        Tier::Wood => {
+            // Planks with small gaps.
+            let axis = if vertical_planks || size.y > size.x.min(size.z) {
+                1
+            } else if size.x >= size.z {
+                2
+            } else {
+                0
+            };
+            let len = size[axis];
+            let n = (len / 0.3).round().max(1.0) as i32;
+            for k in 0..n {
+                let (mut lo, mut hi) = (a, b);
+                lo[axis] = a[axis] + len * k as f32 / n as f32 + 0.01;
+                hi[axis] = a[axis] + len * (k + 1) as f32 / n as f32 - 0.01;
+                cuboid(m, lo, hi, shade(WOOD, rng.range(0.82, 1.12)));
+            }
+        }
+        Tier::Stone => {
+            // Staggered bricks.
+            let rows = (size.y / 0.5).round().max(1.0) as i32;
+            let along = if size.x >= size.z { 0 } else { 2 };
+            let len = size[along];
+            for r in 0..rows {
+                let y0 = a.y + size.y * r as f32 / rows as f32;
+                let y1 = a.y + size.y * (r + 1) as f32 / rows as f32;
+                let per = (len / 0.75).round().max(1.0) as i32;
+                let offset = if r % 2 == 0 { 0.0 } else { 0.5 };
+                let mut k = -offset;
+                while k < per as f32 {
+                    let s0 = (k / per as f32).max(0.0);
+                    let s1 = ((k + 1.0) / per as f32).min(1.0);
+                    let (mut lo, mut hi) = (a, b);
+                    lo[along] = a[along] + len * s0 + 0.015;
+                    hi[along] = a[along] + len * s1 - 0.015;
+                    lo.y = y0 + 0.015;
+                    hi.y = y1 - 0.015;
+                    cuboid(m, lo, hi, shade(STONE, rng.range(0.8, 1.1)));
+                    k += 1.0;
+                }
+            }
+            // Mortar core behind the bricks.
+            let inset = Vec3::new(if along == 0 { 0.02 } else { 0.03 }, 0.02, if along == 2 { 0.02 } else { 0.03 });
+            cuboid(m, a + inset, b - inset, [0.35, 0.34, 0.32]);
+        }
+        Tier::Metal => {
+            let along = if size.x >= size.z { 0 } else { 2 };
+            let len = size[along];
+            let n = (len / 1.0).round().max(1.0) as i32;
+            for k in 0..n {
+                let (mut lo, mut hi) = (a, b);
+                lo[along] = a[along] + len * k as f32 / n as f32 + 0.02;
+                hi[along] = a[along] + len * (k + 1) as f32 / n as f32 - 0.02;
+                let rusty = rng.chance(0.4);
+                let c = if rusty { RUST } else { METAL };
+                cuboid(m, lo, hi, shade(c, rng.range(0.85, 1.1)));
+            }
+            // Seams / rivet strips.
+            if size.y > 0.5 {
+                for y in [0.1, 0.9] {
+                    let yy = a.y + size.y * y;
+                    let grow = Vec3::new(if along == 2 { 0.02 } else { 0.0 }, 0.0, if along == 0 { 0.02 } else { 0.0 });
+                    cuboid(m, Vec3::new(a.x, yy - 0.05, a.z) - grow, Vec3::new(b.x, yy + 0.05, b.z) + grow, [0.3, 0.3, 0.31]);
+                }
+            }
+        }
+    }
+}
+
+/// Mesh of a building piece in its slot frame.
+pub fn piece_mesh(kind: PieceKind, tier: Tier) -> MeshBuilder {
+    let mut m = MeshBuilder::default();
+    let mut rng = Pcg32::new(0xB111D ^ ((kind as u64) << 8) ^ tier as u64);
+    let h = 1.5;
+    let t = 0.1;
+    match kind {
+        PieceKind::Foundation => {
+            // Top slab with tier detail and a solid plinth reaching into the ground.
+            panel(&mut m, Vec3::new(-h, -0.3, -h), Vec3::new(h, 0.0, h), tier, &mut rng, false);
+            let plinth = match tier {
+                Tier::Twig => shade(TWIG, 0.7),
+                Tier::Wood => shade(WOOD, 0.7),
+                Tier::Stone => shade(STONE, 0.8),
+                Tier::Metal => shade(METAL, 0.8),
+            };
+            cuboid(&mut m, Vec3::new(-h + 0.05, -4.0, -h + 0.05), Vec3::new(h - 0.05, -0.29, h - 0.05), plinth);
+        }
+        PieceKind::Floor => panel(&mut m, Vec3::new(-h, -0.2, -h), Vec3::new(h, 0.0, h), tier, &mut rng, false),
+        PieceKind::Wall => panel(&mut m, Vec3::new(-h, 0.0, -t), Vec3::new(h, STOREY, t), tier, &mut rng, false),
+        PieceKind::Doorway => {
+            panel(&mut m, Vec3::new(-h, 0.0, -t), Vec3::new(-0.6, STOREY, t), tier, &mut rng, false);
+            panel(&mut m, Vec3::new(0.6, 0.0, -t), Vec3::new(h, STOREY, t), tier, &mut rng, false);
+            panel(&mut m, Vec3::new(-0.6, 2.2, -t), Vec3::new(0.6, STOREY, t), tier, &mut rng, false);
+        }
+        PieceKind::Window => {
+            panel(&mut m, Vec3::new(-h, 0.0, -t), Vec3::new(h, 1.0, t), tier, &mut rng, false);
+            panel(&mut m, Vec3::new(-h, 2.2, -t), Vec3::new(h, STOREY, t), tier, &mut rng, false);
+            panel(&mut m, Vec3::new(-h, 1.0, -t), Vec3::new(-0.6, 2.2, t), tier, &mut rng, false);
+            panel(&mut m, Vec3::new(0.6, 1.0, -t), Vec3::new(h, 2.2, t), tier, &mut rng, false);
+            // Bars across the opening.
+            for x in [-0.3, 0.0, 0.3] {
+                cuboid(&mut m, Vec3::new(x - 0.025, 1.0, -0.025), Vec3::new(x + 0.025, 2.2, 0.025), [0.3, 0.3, 0.32]);
+            }
+        }
+        PieceKind::Roof => {
+            // Gable roof: two sloped panels and two triangular ends.
+            let c = match tier {
+                Tier::Twig => TWIG,
+                Tier::Wood => WOOD,
+                Tier::Stone => STONE,
+                Tier::Metal => RUST,
+            };
+            let ridge = 1.5;
+            let (l, r) = (-h - 0.15, h + 0.15);
+            let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+            for (sgn, k) in [(-1.0f32, 0.95), (1.0, 0.8)] {
+                let e = sgn * (h + 0.15);
+                // Outer and inner faces.
+                m.quad(p(l, 0.0, e), p(r, 0.0, e), p(r, ridge, 0.0), p(l, ridge, 0.0), shade(c, k));
+                m.quad(p(l, 0.0, e), p(l, ridge, 0.0), p(r, ridge, 0.0), p(r, 0.0, e), shade(c, k * 0.6));
+            }
+            for x in [-h, h] {
+                m.tri(p(x, 0.0, -h), p(x, 0.0, h), p(x, ridge, 0.0), shade(c, 0.75));
+                m.tri(p(x, 0.0, h), p(x, 0.0, -h), p(x, ridge, 0.0), shade(c, 0.75));
+            }
+            // Ribs for texture.
+            for k in 0..5 {
+                let x = -h + 0.3 + k as f32 * 0.6;
+                cuboid(&mut m, Vec3::new(x - 0.04, ridge - 0.05, -0.05), Vec3::new(x + 0.04, ridge + 0.02, 0.05), shade(c, 0.6));
+            }
+        }
+        PieceKind::Stairs => {
+            let steps = 10;
+            for s in 0..steps {
+                let z0 = -h + 3.0 * s as f32 / steps as f32;
+                let y1 = STOREY * (s + 1) as f32 / steps as f32;
+                panel(&mut m, Vec3::new(-0.9, y1 - 0.3, z0), Vec3::new(0.9, y1, z0 + 0.3), tier, &mut rng, false);
+            }
+            // Stringers.
+            for x in [-0.95, 0.95] {
+                cuboid(&mut m, Vec3::new(x - 0.05, 0.0, -h), Vec3::new(x + 0.05, 0.4, h), shade(WOOD, 0.7));
+                cuboid(&mut m, Vec3::new(x - 0.05, 0.0, h - 0.3), Vec3::new(x + 0.05, STOREY, h), shade(WOOD, 0.7));
+            }
+        }
+        PieceKind::Pillar => panel(&mut m, Vec3::new(-0.2, 0.0, -0.2), Vec3::new(0.2, STOREY, 0.2), tier, &mut rng, true),
+    }
+    m
+}
+
+/// Mesh of a deployable (base at the origin, facing -Z). `lit` adds glowing parts.
+pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
+    let mut m = MeshBuilder::default();
+    let mut rng = Pcg32::new(0xDE910 ^ kind as u64);
+    match kind {
+        DeployableKind::StorageBox => {
+            panel(&mut m, Vec3::new(-0.5, 0.0, -0.35), Vec3::new(0.5, 0.62, 0.35), Tier::Wood, &mut rng, false);
+            cuboid(&mut m, Vec3::new(-0.52, 0.6, -0.37), Vec3::new(0.52, 0.7, 0.37), shade(WOOD, 0.75));
+            for x in [-0.45, 0.45] {
+                cuboid(&mut m, Vec3::new(x - 0.04, 0.0, -0.37), Vec3::new(x + 0.04, 0.7, 0.37), [0.3, 0.3, 0.31]);
+            }
+        }
+        DeployableKind::Workbench => {
+            cuboid(&mut m, Vec3::new(-0.9, 0.78, -0.45), Vec3::new(0.9, 0.9, 0.45), shade(WOOD, 1.05));
+            for (x, z) in [(-0.8, -0.35), (0.8, -0.35), (-0.8, 0.35), (0.8, 0.35)] {
+                cuboid(&mut m, Vec3::new(x - 0.06, 0.0, z - 0.06), Vec3::new(x + 0.06, 0.78, z + 0.06), shade(WOOD, 0.8));
+            }
+            cuboid(&mut m, Vec3::new(-0.8, 0.25, -0.38), Vec3::new(0.8, 0.3, 0.38), shade(WOOD, 0.7));
+            // A vice and a saw blade.
+            cuboid(&mut m, Vec3::new(0.5, 0.9, -0.2), Vec3::new(0.7, 1.05, 0.0), [0.32, 0.32, 0.34]);
+            cuboid(&mut m, Vec3::new(-0.6, 0.9, 0.05), Vec3::new(-0.1, 0.91, 0.25), [0.6, 0.6, 0.62]);
+        }
+        DeployableKind::Campfire => {
+            for k in 0..8 {
+                let a = k as f32 / 8.0 * std::f32::consts::TAU;
+                m.blob(Vec3::new(a.cos() * 0.42, 0.06, a.sin() * 0.42), Vec3::splat(0.12), false, 0.25, [0.45, 0.44, 0.42], &mut rng, |_, _| None);
+            }
+            for k in 0..4 {
+                let a = k as f32 / 4.0 * std::f32::consts::TAU + 0.4;
+                let dir = Vec3::new(a.cos(), 0.0, a.sin());
+                m.cylinder(dir * 0.3, Vec3::Y * 0.35 - dir * 0.05, 0.05, 0.04, 5, shade(WOOD, 0.6), &mut rng, true);
+            }
+        }
+        DeployableKind::Furnace => {
+            m.blob(Vec3::new(0.0, 0.7, 0.0), Vec3::new(0.6, 0.85, 0.6), true, 0.08, [0.48, 0.46, 0.43], &mut rng, |_, _| None);
+            cuboid(&mut m, Vec3::new(-0.65, 0.0, -0.65), Vec3::new(0.65, 0.2, 0.65), [0.4, 0.39, 0.37]);
+            m.cylinder(Vec3::Y * 1.4, Vec3::Y * 1.8, 0.14, 0.12, 6, [0.36, 0.35, 0.34], &mut rng, false);
+            // Firebox opening (dark).
+            cuboid(&mut m, Vec3::new(-0.22, 0.25, -0.62), Vec3::new(0.22, 0.6, -0.5), [0.08, 0.05, 0.04]);
+        }
+        DeployableKind::SleepingBag => {
+            cuboid(&mut m, Vec3::new(-0.38, 0.0, -0.95), Vec3::new(0.38, 0.12, 0.95), [0.3, 0.4, 0.27]);
+            cuboid(&mut m, Vec3::new(-0.38, 0.0, 0.62), Vec3::new(0.38, 0.2, 0.95), [0.35, 0.46, 0.31]);
+        }
+        DeployableKind::WoodenDoor | DeployableKind::MetalDoor => {
+            let tier = if kind == DeployableKind::WoodenDoor { Tier::Wood } else { Tier::Metal };
+            // Hinged at local x = -0.6.
+            panel(&mut m, Vec3::new(-0.6, 0.0, -0.05), Vec3::new(0.6, 2.2, 0.05), tier, &mut rng, true);
+            cuboid(&mut m, Vec3::new(0.38, 1.0, -0.1), Vec3::new(0.46, 1.1, 0.1), [0.2, 0.2, 0.22]);
+        }
+    }
+    m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_piece_and_tier_has_geometry() {
+        for kind in PieceKind::ALL {
+            for tier in Tier::ALL {
+                let m = piece_mesh(kind, tier);
+                assert!(m.vertex_count() > 0, "{kind:?} {tier:?}");
+                assert!(m.vertex_count() < 20_000, "{kind:?} {tier:?} too heavy");
+            }
+        }
+        for kind in DeployableKind::ALL {
+            assert!(deployable_mesh(kind).vertex_count() > 0, "{kind:?}");
+        }
+    }
+}

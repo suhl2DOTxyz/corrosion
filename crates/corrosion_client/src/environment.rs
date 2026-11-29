@@ -182,10 +182,10 @@ fn update_sky(
         *tf = Transform::IDENTITY.looking_to(dir, Vec3::Y);
     }
     if let Ok((mut light, mut tf)) = moon.single_mut() {
-        light.illuminance = 220.0 * (1.0 - day);
+        light.illuminance = 900.0 * (1.0 - day);
         *tf = Transform::IDENTITY.looking_to(Vec3::new(-dir.x, dir.y.min(-0.4), -dir.z).normalize(), Vec3::Y);
     }
-    ambient.brightness = 45.0 + 230.0 * day;
+    ambient.brightness = 70.0 + 205.0 * day;
     ambient.color = rgb(mix(Vec3::new(0.5, 0.58, 0.85), Vec3::new(0.86, 0.9, 1.0), day));
 
     if let Ok((cam_tf, mut fog)) = cam.single_mut() {

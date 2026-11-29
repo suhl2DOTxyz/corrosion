@@ -7,6 +7,9 @@
 //! * [`player`] — local first-person controller.
 
 pub mod autotest;
+pub mod building_tool;
+pub mod chat;
+pub mod container_ui;
 pub mod display;
 pub mod game_state;
 pub mod environment;
@@ -24,6 +27,8 @@ pub mod remote;
 pub mod settings;
 pub mod settings_menu;
 pub mod slots;
+pub mod structure_models;
+pub mod structures;
 pub mod terrain;
 pub mod ui;
 pub mod world;
@@ -52,6 +57,14 @@ pub enum InGameMenu {
     Paused,
     Inventory,
     Dead,
+    /// Looking into a storage box / furnace / campfire.
+    Container,
+    /// Choosing which building piece to place.
+    BuildMenu,
+    /// Hammer actions on a building piece.
+    Hammer,
+    /// Typing a chat message.
+    Chat,
 }
 
 /// Builds and runs the game client.
@@ -91,6 +104,10 @@ pub fn run() {
             interaction::InteractionPlugin,
             remote::RemotePlugin,
             inventory_ui::InventoryUiPlugin,
+            structures::StructuresPlugin,
+            building_tool::BuildingToolPlugin,
+            container_ui::ContainerUiPlugin,
+            chat::ChatPlugin,
         ))
         .add_systems(OnEnter(AppState::InGame), spawn_local_player)
         .init_resource::<QuitAfterMenu>()

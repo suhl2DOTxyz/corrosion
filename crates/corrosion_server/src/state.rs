@@ -5,7 +5,10 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use bevy_renet::renet::ClientId;
+use corrosion_gameplay::building::Buildings;
+use corrosion_gameplay::deployables::{Deployable, DeployableId};
 use corrosion_gameplay::gathering::{NodeStates, NodeTable};
+use corrosion_gameplay::structures::StructureIndex;
 use corrosion_gameplay::movement::{MoveMode, MoveParams};
 use corrosion_gameplay::survival::{SurvivalRules, Vitals};
 use corrosion_items::{CraftQueue, GameData, ItemStack, PlayerInventory, RecipeId};
@@ -39,6 +42,15 @@ pub struct ServerState {
     pub survival: SurvivalRules,
     pub move_params: MoveParams,
     pub tick: u64,
+    pub buildings: Buildings,
+    pub deployables: HashMap<DeployableId, Deployable>,
+    pub next_deployable: u32,
+    /// Collision index over buildings and deployables.
+    pub structures: StructureIndex,
+    /// Item stacks to spawn on the ground (queued by systems without `Commands`).
+    pub pending_drops: Vec<(Vec3, ItemStack)>,
+    /// Sleeping bag respawn cooldowns (world time when usable again).
+    pub bag_ready_at: HashMap<DeployableId, f64>,
 }
 
 impl ServerState {
@@ -61,6 +73,12 @@ impl ServerState {
             survival: SurvivalRules::default(),
             move_params: MoveParams::default(),
             tick: 0,
+            buildings: Buildings::default(),
+            deployables: HashMap::new(),
+            next_deployable: 0,
+            structures: StructureIndex::default(),
+            pending_drops: Vec::new(),
+            bag_ready_at: HashMap::new(),
             config,
         }
     }
@@ -79,7 +97,7 @@ impl ServerState {
     pub fn with_collision<R>(&self, f: impl FnOnce(&WorldCollision) -> R) -> R {
         let nodes = &self.nodes;
         let is_removed = |id: ObjectId| nodes.is_depleted(id);
-        let col = WorldCollision { generator: &self.generator, objects: &self.objects, is_removed: &is_removed, extra: None };
+        let col = WorldCollision { generator: &self.generator, objects: &self.objects, is_removed: &is_removed, extra: Some(&self.structures) };
         f(&col)
     }
 
@@ -178,6 +196,11 @@ pub struct SyncState {
     /// Entities currently replicated to this client.
     pub replicated: HashSet<NetId>,
     pub gained: Vec<ItemStack>,
+    /// Container (storage box, furnace...) the player is looking into.
+    pub open_container: Option<DeployableId>,
+    pub container_dirty: bool,
+    pub authorised_dirty: bool,
+    pub bags_dirty: bool,
 }
 
 #[derive(Component, Default)]

@@ -140,6 +140,9 @@ pub fn build_save(state: &ServerState, players: &Query<(&ServerPlayer, &Body, &P
         time_of_day: state.time_of_day,
         nodes: state.nodes.clone(),
         players: all,
+        buildings: state.buildings.clone(),
+        deployables: state.deployables.values().cloned().collect(),
+        next_deployable: state.next_deployable,
     }
 }
 

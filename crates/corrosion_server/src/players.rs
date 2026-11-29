@@ -205,10 +205,23 @@ pub fn handle_actions(
                     broadcast(&mut server, Channel::Reliable, &ServerMessage::Chat { from: player.name.clone(), text });
                 }
             }
-            ClientMessage::Respawn => {
+            ClientMessage::Respawn { bag } => {
                 if dead {
                     let seed = (state.clock * 1000.0) as u64 ^ player.net_id.0 as u64;
-                    let fresh = new_character(state, &player.name, seed);
+                    let mut fresh = new_character(state, &player.name, seed);
+                    if let Some(bag_id) = bag
+                        && let Some(d) = state.deployables.get(bag_id)
+                        && d.owner == player.identity
+                    {
+                        let ready = state.bag_ready_at.get(bag_id).copied().unwrap_or(0.0);
+                        if ready <= now {
+                            fresh.position = d.position + Vec3::Y * 0.3;
+                            state.bag_ready_at.insert(*bag_id, now + 120.0);
+                        } else {
+                            send(&mut server, player.client_id, Channel::Reliable, &ServerMessage::Notice(format!("Sleeping bag ready in {:.0}s", ready - now)));
+                            continue;
+                        }
+                    }
                     *body = Body::at(fresh.position, fresh.yaw, now);
                     vitals.0 = fresh.vitals;
                     inv.inv = fresh.inventory;
@@ -341,7 +354,7 @@ pub fn handle_actions(
                 sync.inventory = true;
             }
             ClientMessage::Craft { recipe, count } => {
-                let stations: Vec<corrosion_items::Station> = Vec::new();
+                let stations = crate::structures::stations_near(state, body.position);
                 let known = crafting.known.clone();
                 match crafting.queue.enqueue(&state.data.recipes, *recipe, *count, &mut inv.inv, &known, &stations) {
                     Ok(_) => {
@@ -360,6 +373,8 @@ pub fn handle_actions(
                 sync.inventory = true;
                 sync.crafting = true;
             }
+            // Building, deployables and containers are handled in `structures`.
+            _ => {}
         }
     }
 }
@@ -476,7 +491,7 @@ pub fn tick_vitals(
         let insulation: f32 = inv.inv.worn(&state.data.items).map(|(_, w)| w.insulation).sum();
         let env = Exposure {
             air_temperature_c: state.air_temperature(body.position),
-            heat_sources_c: 0.0,
+            heat_sources_c: crate::structures::heat_near(&state, body.position),
             insulation_c: insulation,
             in_water: body.mode == MoveMode::Swimming || body.position.y < WATER_LEVEL - 0.6,
             rain: 0.0,

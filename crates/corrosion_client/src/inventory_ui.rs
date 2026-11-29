@@ -88,7 +88,7 @@ fn column() -> impl Bundle {
 }
 
 /// Adds drag/drop/click behaviour to a slot entity.
-fn make_interactive(commands: &mut Commands, slot_entity: Entity) {
+pub(crate) fn make_interactive(commands: &mut Commands, slot_entity: Entity) {
     commands
         .entity(slot_entity)
         .observe(|ev: On<PointerOver>, views: Query<&SlotView>, mut hovered: ResMut<HoveredSlot>| {
@@ -125,13 +125,22 @@ fn make_interactive(commands: &mut Commands, slot_entity: Entity) {
             }
         })
         .observe(
-            |mut ev: On<PointerDragDrop>, views: Query<&SlotView>, keys: Res<ButtonInput<KeyCode>>, local: Res<LocalState>, client: Option<ResMut<RenetClient>>| {
+            |mut ev: On<PointerDragDrop>,
+             views: Query<&SlotView>,
+             keys: Res<ButtonInput<KeyCode>>,
+             local: Res<LocalState>,
+             structures: Res<crate::structures::ClientStructures>,
+             client: Option<ResMut<RenetClient>>| {
                 ev.propagate(false);
                 if ev.button != PointerButton::Primary {
                     return;
                 }
                 let (Ok(to), Ok(from)) = (views.get(ev.event_target()), views.get(ev.dropped)) else { return };
-                let Some(stack) = local.inventory.get(from.slot) else { return };
+                let stack = match from.slot.container {
+                    ContainerId::External(_) => structures.open_container.as_ref().and_then(|(_, inv)| inv.get(from.slot.index as usize)),
+                    _ => local.inventory.get(from.slot),
+                };
+                let Some(stack) = stack else { return };
                 let half = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
                 let amount = if half && stack.count > 1 { Some(stack.count / 2) } else { None };
                 if let Some(mut c) = client {
@@ -144,13 +153,40 @@ fn make_interactive(commands: &mut Commands, slot_entity: Entity) {
              views: Query<&SlotView>,
              keys: Res<ButtonInput<KeyCode>>,
              local: Res<LocalState>,
+             structures: Res<crate::structures::ClientStructures>,
              client: Option<ResMut<RenetClient>>| {
                 let Ok(view) = views.get(ev.event_target()) else { return };
-                let Some(stack) = local.inventory.get(view.slot).copied() else { return };
+                let open = structures.open_container.as_ref();
+                let stack = match view.slot.container {
+                    ContainerId::External(_) => open.and_then(|(_, inv)| inv.get(view.slot.index as usize)).copied(),
+                    _ => local.inventory.get(view.slot).copied(),
+                };
+                let Some(stack) = stack else { return };
                 let Some(mut c) = client else { return };
                 let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
                 let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+                // With a container open, shift-click moves between it and the inventory.
+                if shift
+                    && ev.button == PointerButton::Primary
+                    && let Some((id, inv)) = open
+                {
+                    let ext = ContainerId::External(id.0 as u64);
+                    let to = if view.slot.container == ext {
+                        local.inventory.main.slots.iter().position(Option::is_none).map(|i| SlotRef::new(ContainerId::Main, i))
+                    } else {
+                        inv.slots
+                            .iter()
+                            .position(|s| s.is_some_and(|s| s.item == stack.item))
+                            .or_else(|| inv.slots.iter().position(Option::is_none))
+                            .map(|i| SlotRef::new(ext, i))
+                    };
+                    if let Some(to) = to {
+                        send(&mut c, &ClientMessage::Inventory(InventoryAction::Move { from: view.slot, to, amount: None }));
+                    }
+                    return;
+                }
                 let action = match ev.button {
+                    PointerButton::Secondary if matches!(view.slot.container, ContainerId::External(_)) => None,
                     PointerButton::Secondary => Some(InventoryAction::Use(view.slot)),
                     PointerButton::Middle => Some(InventoryAction::Split(view.slot)),
                     PointerButton::Primary if ctrl => Some(InventoryAction::Split(view.slot)),

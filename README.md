@@ -102,6 +102,9 @@ cargo clippy --workspace --all-targets
 | Tab | Inventory and crafting |
 | 1-6 / mouse wheel | Select hotbar slot |
 | G | Drop held item |
+| Enter, / | Chat, admin command |
+| RMB (building plan) | Choose building piece; R rotates |
+| LMB (hammer) | Upgrade / rotate / demolish the piece you look at |
 | Esc | Pause menu |
 | F3 | Toggle debug overlay |
 | F12 | Screenshot (saved to `~/.config/corrosion/screenshots/`) |
@@ -121,9 +124,9 @@ client keeps a random identity key per server (in
 player's character. `Ctrl+C` saves the world and shuts the server down cleanly.
 
 Single-player worlds are saved to `~/.local/share/corrosion/saves/singleplayer/`.
-Single player enables the admin commands `/tp x z`, `/give item [count]`,
-`/time hour` and `/heal` (type them in chat once chat input is available, or
-set `allow_cheats = true` on a private server).
+Press **Enter** to chat. Single player enables the admin commands `/tp x z`,
+`/give item [count]`, `/time hour` and `/heal` (press `/` to start one). On a
+dedicated server they are available when `allow_cheats = true`.
 
 ## Configuration
 

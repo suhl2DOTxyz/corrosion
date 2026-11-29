@@ -29,6 +29,9 @@ struct TestClient {
     pub teleports: u32,
     pub spawned_players: Vec<String>,
     pub removed: Vec<corrosion_world::objects::ObjectId>,
+    pub buildings: std::collections::HashMap<u32, corrosion_gameplay::building::Building>,
+    pub deployables: std::collections::HashMap<u32, corrosion_gameplay::deployables::Deployable>,
+    pub notices: Vec<String>,
 }
 
 impl TestClient {
@@ -54,6 +57,9 @@ impl TestClient {
             teleports: 0,
             spawned_players: Vec::new(),
             removed: Vec::new(),
+            buildings: Default::default(),
+            deployables: Default::default(),
+            notices: Vec::new(),
         }
     }
 
@@ -78,6 +84,22 @@ impl TestClient {
                         ServerMessage::Inventory(inv) => self.inventory = Some(inv),
                         ServerMessage::EntitySpawned { kind: EntityKind::Player { name }, .. } => self.spawned_players.push(name),
                         ServerMessage::ObjectsRemoved(ids) => self.removed.extend(ids),
+                        ServerMessage::Buildings(list) => {
+                            self.buildings = list.into_iter().map(|b| (b.id.0, b)).collect();
+                        }
+                        ServerMessage::BuildingUpdated(b) => {
+                            self.buildings.insert(b.id.0, b);
+                        }
+                        ServerMessage::BuildingRemoved(id) => {
+                            self.buildings.remove(&id.0);
+                        }
+                        ServerMessage::Deployables(list) => {
+                            self.deployables = list.into_iter().map(|d| (d.id.0, d)).collect();
+                        }
+                        ServerMessage::DeployableUpdated(d) => {
+                            self.deployables.insert(d.id.0, d);
+                        }
+                        ServerMessage::Notice(n) => self.notices.push(n),
                         _ => {}
                     }
                 }
@@ -135,6 +157,26 @@ fn config(save: PathBuf) -> ServerConfig {
     ServerConfig { save_dir: save, world_seed: 1337, world_size: 2048.0, autosave_secs: 0, ..Default::default() }
 }
 
+/// Puts the named item (given via /give) into a hotbar slot and selects it.
+fn equip(c: &mut TestClient, reg: &ItemRegistry, item: &str, hotbar_slot: u8) {
+    use corrosion_items::{ContainerId, SlotRef};
+    c.send(&ClientMessage::Chat(format!("/give {item} 1")));
+    c.pump(Duration::from_millis(300));
+    let id = reg.expect_id(item);
+    let inv = c.inventory.clone().unwrap();
+    let from = inv
+        .main
+        .slots
+        .iter()
+        .position(|s| s.is_some_and(|s| s.item == id))
+        .map(|i| SlotRef::new(ContainerId::Main, i))
+        .expect("item arrived in main inventory");
+    let to = SlotRef::new(ContainerId::Hotbar, hotbar_slot as usize);
+    c.send(&ClientMessage::Inventory(InventoryAction::Move { from, to, amount: None }));
+    c.send(&ClientMessage::SelectSlot(hotbar_slot));
+    c.pump(Duration::from_millis(300));
+}
+
 /// Finds a tree near `from` and a clear standing point next to it.
 fn find_tree(from: Vec3) -> (WorldObject, Vec3) {
     let wg = std::sync::Arc::new(WorldGen::new(WorldSettings { seed: 1337, size: 2048.0 }));
@@ -186,6 +228,82 @@ fn identity_spawning_near(near: Vec3) -> [u8; 16] {
         }
     }
     panic!("no identity spawns near {near}");
+}
+
+#[test]
+fn build_lock_and_persist_a_base() {
+    use corrosion_gameplay::building::PieceKind;
+    let reg = ItemRegistry::builtin();
+    let save = temp_save("build");
+    let mut cfg = config(save.clone());
+    cfg.allow_cheats = true;
+    let mut server = EmbeddedServer::start(cfg.clone()).expect("server starts");
+
+    let id_owner = [0xC3; 16];
+    let mut a = TestClient::connect(server.addr, "Owner", id_owner);
+    a.wait_for_welcome();
+    a.send(&ClientMessage::Chat("/give wood 3000".into()));
+    equip(&mut a, &reg, "building_plan", 2);
+
+    // Find a flat, clear spot in front of the player: try several directions.
+    let wg = WorldGen::new(WorldSettings { seed: 1337, size: 2048.0 });
+    let mut built = false;
+    for k in 0..16 {
+        let ang = k as f32 * 0.4;
+        let aim_xz = a.position + Vec3::new(ang.cos(), 0.0, ang.sin()) * 3.5;
+        let aim = Vec3::new(aim_xz.x, wg.ground_height(aim_xz.x, aim_xz.z), aim_xz.z);
+        a.send(&ClientMessage::Build { kind: PieceKind::Foundation, aim, yaw: 0.0, rotation: 0 });
+        a.pump(Duration::from_millis(250));
+        if !a.buildings.is_empty() {
+            built = true;
+            break;
+        }
+    }
+    assert!(built, "could not place a foundation near spawn: {:?}", a.notices);
+    let b0 = a.buildings.values().next().unwrap().clone();
+    let world = |l: Vec3| b0.origin + Vec3::new(l.x * b0.yaw.cos() + l.z * b0.yaw.sin(), l.y, -l.x * b0.yaw.sin() + l.z * b0.yaw.cos());
+    a.send(&ClientMessage::Build { kind: PieceKind::Wall, aim: world(Vec3::new(1.4, 1.0, 0.0)), yaw: 0.0, rotation: 0 });
+    a.send(&ClientMessage::Build { kind: PieceKind::Doorway, aim: world(Vec3::new(-1.4, 1.0, 0.0)), yaw: 0.0, rotation: 0 });
+    a.pump(Duration::from_millis(400));
+    let pieces = a.buildings[&b0.id.0].pieces.len();
+    assert_eq!(pieces, 3, "foundation + wall + doorway expected, notices: {:?}", a.notices);
+
+    // Fit a door into the doorway.
+    equip(&mut a, &reg, "wooden_door", 3);
+    a.send(&ClientMessage::Deploy { aim: world(Vec3::new(-1.5, 1.0, 0.0)), yaw: 0.0 });
+    a.pump(Duration::from_millis(400));
+    let door = a.deployables.values().find(|d| d.kind.is_door()).cloned().unwrap_or_else(|| panic!("no door placed: {:?}", a.notices));
+    assert!(!door.active, "doors start closed");
+
+    // A stranger cannot open it; the owner can.
+    let mut b = TestClient::connect(server.addr, "Stranger", identity_spawning_near(a.position));
+    b.wait_for_welcome();
+    b.send(&ClientMessage::Chat(format!("/tp {} {}", door.position.x + 1.5, door.position.z + 1.5)));
+    b.pump(Duration::from_millis(400));
+    b.send(&ClientMessage::UseDeployable { id: door.id });
+    b.pump(Duration::from_millis(300));
+    assert!(b.notices.iter().any(|n| n.contains("locked")), "stranger was not refused: {:?}", b.notices);
+    a.send(&ClientMessage::Chat(format!("/tp {} {}", door.position.x + 1.5, door.position.z - 1.5)));
+    a.pump(Duration::from_millis(400));
+    a.send(&ClientMessage::UseDeployable { id: door.id });
+    a.pump(Duration::from_millis(300));
+    assert!(a.deployables[&door.id.0].active, "owner could not open the door: {:?}", a.notices);
+
+    // Restart: the base and door must survive.
+    a.transport.disconnect();
+    b.transport.disconnect();
+    drop(a);
+    drop(b);
+    std::thread::sleep(Duration::from_millis(200));
+    server.stop();
+    let server2 = EmbeddedServer::start(cfg).expect("server restarts");
+    let mut a2 = TestClient::connect(server2.addr, "Owner", id_owner);
+    a2.wait_for_welcome();
+    a2.pump(Duration::from_millis(300));
+    assert_eq!(a2.buildings.get(&b0.id.0).map(|b| b.pieces.len()), Some(3), "building lost across restart");
+    assert!(a2.deployables.values().any(|d| d.kind.is_door()), "door lost across restart");
+    drop(server2);
+    let _ = std::fs::remove_dir_all(&save);
 }
 
 #[test]

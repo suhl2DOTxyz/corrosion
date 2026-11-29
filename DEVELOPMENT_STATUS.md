@@ -1,15 +1,15 @@
 # CORROSION — Development Status
 
-_Last updated: 2026-11-30 (Phases 1–3 complete, networking foundation of Phase 6 in place)_
+_Last updated: 2026-11-30 (Phases 1–4 complete, networking foundation of Phase 6 in place)_
 
 ## Build status
 
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ 92 tests pass (incl. a real-UDP client/server integration test) |
+| `cargo test --workspace` | ✅ 112 tests pass (incl. two real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
-| `corrosion --autotest DIR` | ✅ all 14 end-to-end checks pass; ~58 FPS avg (vsync), 5th pct ~30 FPS, Intel UHD, debug build, medium preset |
+| `corrosion --autotest DIR` | ✅ all 22 end-to-end checks pass; ~57–59 FPS avg (vsync), 5th pct 30–44 FPS, Intel UHD, debug build, medium preset |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
 
 ## Environment used
@@ -60,6 +60,29 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   G drop, hotbar keys/wheel. Death screen + respawn with starter kit; items dropped on death.
 - Settings menu (display, graphics, audio, mouse, key rebinding) — all options work.
 
+### Phase 4 — Building ✅
+- `corrosion_gameplay::building`: per-building 3 m grid with typed slots (cell floor, cell
+  volume, edge, corner); pieces Foundation, Floor, Wall, Doorway, Window, Roof, Stairs, Pillar;
+  tiers Twig/Wood/Stone/Sheet Metal with costs and health; snapping from the aim point;
+  validation (support, occupancy, ownership, 18 m building block, terrain depth, obstruction by
+  trees/rocks/players/deployables); structural stability (vertical −10, cantilever ×0.5,
+  < 5% collapses, cascading removal); collision shapes (doorways/windows have real openings,
+  roofs and stairs are ramps). 10 unit tests.
+- `corrosion_gameplay::deployables`: storage box (18 slots), workbench (station within 4 m),
+  campfire (cooking, heat 18 °C), furnace (smelting ore, charcoal), sleeping bag (respawn point,
+  2 min cooldown), wooden/metal doors (owner-only, hinged, collision when closed).
+- `corrosion_gameplay::structures`: shared collision index + ray casts identifying pieces /
+  deployables; shared obstruction test.
+- Server: Build/Upgrade/Demolish/Rotate (building plan / hammer required), Deploy, doors,
+  container sessions with range checks, burning/smelting ticks, crafting stations, campfire
+  warmth, sleeping-bag respawn. Saves v2 (buildings + deployables), v1 saves migrate.
+- Client: piece/deployable meshes per tier (sticks, planks, bricks, rusty sheets), live ghost
+  preview (green/red) using the shared validation, R rotate, RMB piece menu, hammer menu,
+  container screen (drag & drop + shift-click between container and inventory, light fires),
+  door animation, fire flames + point lights, respawn-at-bag buttons, chat input (Enter, `/`).
+- Integration test `build_lock_and_persist_a_base`: builds over UDP, stranger is refused by
+  the door, owner opens it, base and door survive a server restart.
+
 ### Phase 6 groundwork (done early, by design) ✅
 - `corrosion_network`: renet channels, postcard messages, connect-token user data.
 - `corrosion_server`: headless Bevy ECS server, dedicated binary `corrosion-server` and
@@ -97,36 +120,38 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 ## Known issues / limitations
 
-- No chat input UI yet (server supports chat + admin commands; autotest sends them directly).
+- Building pieces cannot be damaged yet (raiding arrives with combat in Phase 5).
+- Each building piece is its own entity (batched by Bevy); very large bases may need merged meshes.
+- No tool cupboard / team authorisation UI yet: only the building's creator is an owner.
 - Ground uses one tiling detail texture; a proper terrain shader is planned (Phase 7).
 - Sky is a flat colour (no gradient/sky dome); no audio yet (Phase 7).
 - Remote players have no name tags or held-item models yet.
 - Server logs printed before the log plugin starts (world load messages) are not shown.
 
-## Next tasks (Phase 4 — Building)
+## Next tasks (Phase 5 — Combat and AI)
 
-1. `corrosion_gameplay::building`: piece definitions (foundation, floor, wall, doorway,
-   window, roof, stairs, pillar, door, storage box), tiers (twig/wood/stone/metal) with
-   costs and health; socket/grid snapping math; placement validation (terrain, overlap,
-   support); stability propagation; tests.
-2. Server: `ServerState.buildings` (pieces with owner, tier, health), placement/upgrade/
-   demolish/rotate requests, building privilege (tool-cupboard style claim or owner list),
-   doors with open/close + owner/authorised list, storage box containers (External container
-   inventory ops), collision via `ShapeSource`, persistence (save v2 + migration from v1).
-3. Client: building plan placement preview (ghost mesh green/red), rotation (R), piece
-   selection menu (RMB radial or keys), hammer upgrade menu, rendering of pieces (merged per
-   chunk or instanced), door animation, storage box UI (reuse slot widget with External container).
-4. Add recipes for building_plan, hammer, doors, storage box, workbench, campfire, sleeping bag.
+1. Melee hits on players (server ray vs player capsules, damage minus armour protection,
+   bleeding chance, PvP toggle), on wildlife and on building pieces/deployables (raiding:
+   damage by tool vs tier, piece destruction with collapse).
+2. Ranged: bow + arrows and scrap pistol: server-simulated projectiles (gravity, travel time),
+   ammo in magazine, reload (R), durability.
+3. Wildlife (`corrosion_gameplay::ai`): deer, rabbit (passive, flee), wolf (hostile, packs),
+   bear (defensive/hostile); state machine idle/roam/flee/chase/attack/return, ticked at
+   reduced rates by distance to players; spawning per biome with caps; corpses harvestable for
+   raw meat, leather, bone fragments, animal fat (bone knife bonus).
+4. Client: remote animal rendering (low-poly models + simple animation), hit markers, damage
+   feedback, view-model swing animation, ammo HUD.
+5. Recipes: spears, bow, arrows, cleaver, pistol + rounds, hide clothing, bone helmet, low grade fuel.
 
-Later phases: combat & wildlife AI (5), multiplayer polish/server browser (6), audio/weather/
-terrain shader/chat/settings polish (7), expansion (8).
+Later phases: multiplayer polish/server browser (6), audio/weather/terrain shader/settings
+polish (7), expansion (8).
 
 ## Commands to resume
 
 ```sh
 cd ~/Documents/corrosion
 cargo build                                  # debug build (deps optimised)
-cargo test --workspace                       # 92 tests incl. UDP integration test
+cargo test --workspace                       # 112 tests incl. UDP integration tests
 cargo clippy --workspace --all-targets
 cargo run                                    # play
 ./target/debug/corrosion --autotest /tmp/at  # end-to-end checks + screenshots, exit code = result

@@ -129,6 +129,7 @@ fn player_movement(
     world: Option<Res<GameWorld>>,
     removed: Res<RemovedObjects>,
     local: Res<crate::game_state::LocalState>,
+    structures: Res<crate::structures::ClientStructures>,
     params: Res<MoveParamsRes>,
     mut q: Query<(&mut Motor, &Look, &mut Transform), With<LocalPlayer>>,
 ) {
@@ -167,7 +168,7 @@ fn player_movement(
         speed_multiplier: v.speed_multiplier(),
     };
     let Motor { state, scratch, .. } = &mut *motor;
-    world.with_collision(&removed, None, |collision| {
+    world.with_collision(&removed, Some(&structures.index), |collision| {
         simulate(state, &input, &params.0, &mods, collision, time.delta_secs(), scratch);
     });
 

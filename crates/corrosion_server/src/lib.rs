@@ -10,6 +10,7 @@ pub mod net;
 pub mod persistence;
 pub mod players;
 pub mod state;
+pub mod structures;
 pub mod world;
 
 use std::net::{SocketAddr, UdpSocket};
@@ -43,6 +44,8 @@ impl Plugin for ServerPlugin {
                     world::tick_world,
                     players::handle_moves,
                     players::handle_actions,
+                    structures::handle_structures,
+                    structures::tick_deployables,
                     players::tick_crafting,
                     players::tick_vitals,
                     world::autosave,
@@ -76,11 +79,25 @@ pub fn load_state(config: ServerConfig) -> Result<ServerState, String> {
             state.time_of_day = save.time_of_day;
             state.nodes = save.nodes;
             state.offline_players = save.players;
+            state.buildings = save.buildings;
+            for b in &mut state.buildings.buildings {
+                b.update_stability();
+            }
+            for b in &state.buildings.buildings {
+                state.structures.set_building(b);
+            }
+            state.next_deployable = save.next_deployable.max(save.deployables.iter().map(|d| d.id.0).max().unwrap_or(0));
+            for d in save.deployables {
+                state.structures.set_deployable(&d);
+                state.deployables.insert(d.id, d);
+            }
             info!(
-                "Loaded world from {} (age {:.0}s, {} known players)",
+                "Loaded world from {} (age {:.0}s, {} known players, {} building pieces, {} deployables)",
                 state.config.save_dir.display(),
                 state.clock,
-                state.offline_players.len()
+                state.offline_players.len(),
+                state.buildings.piece_count(),
+                state.deployables.len()
             );
         }
         Ok(None) => info!("Creating new world: seed {} size {}", state.config.world_seed, state.config.world_size),

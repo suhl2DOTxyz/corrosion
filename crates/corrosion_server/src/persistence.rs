@@ -9,6 +9,8 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use corrosion_gameplay::building::Buildings;
+use corrosion_gameplay::deployables::Deployable;
 use corrosion_gameplay::gathering::NodeStates;
 use corrosion_gameplay::survival::Vitals;
 use corrosion_items::{CraftQueue, PlayerInventory, RecipeId};
@@ -18,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 /// Current save format version. Bump and add a migration step when the
 /// meaning of existing fields changes.
-pub const SAVE_VERSION: u32 = 1;
+pub const SAVE_VERSION: u32 = 2;
 
 /// Persistent state of one player (online or offline).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -53,6 +55,14 @@ pub struct SaveData {
     pub nodes: NodeStates,
     /// Keyed by hex-encoded identity.
     pub players: HashMap<String, PlayerRecord>,
+    /// Added in version 2.
+    #[serde(default)]
+    pub buildings: Buildings,
+    /// Added in version 2.
+    #[serde(default)]
+    pub deployables: Vec<Deployable>,
+    #[serde(default)]
+    pub next_deployable: u32,
 }
 
 #[derive(Debug)]
@@ -146,8 +156,12 @@ fn read_file(path: &Path) -> Result<SaveData, SaveError> {
 
 /// Upgrades older saves to the current version.
 fn migrate(mut data: SaveData) -> SaveData {
-    // Version 1 is the first format; future migrations go here, e.g.
-    // if data.version == 1 { ...; data.version = 2; }
+    if data.version < 2 {
+        // v1 had no buildings or deployables; serde defaults already give empty
+        // collections. Make sure id counters start above anything that exists.
+        data.next_deployable = data.deployables.iter().map(|d| d.id.0).max().unwrap_or(0);
+        data.version = 2;
+    }
     data.version = SAVE_VERSION;
     data
 }
@@ -193,7 +207,17 @@ mod tests {
                 play_time: 99.0,
             },
         );
-        SaveData { version: SAVE_VERSION, world: WorldSettings { seed: 42, size: 2048.0 }, world_time: 5000.25, time_of_day: 13.5, nodes, players }
+        SaveData {
+            version: SAVE_VERSION,
+            world: WorldSettings { seed: 42, size: 2048.0 },
+            world_time: 5000.25,
+            time_of_day: 13.5,
+            nodes,
+            players,
+            buildings: Buildings::default(),
+            deployables: Vec::new(),
+            next_deployable: 0,
+        }
     }
 
     #[test]
@@ -220,6 +244,20 @@ mod tests {
         std::fs::write(save_path(&dir), "this is not ron {{{").unwrap();
         let back = read_save(&dir).unwrap().expect("backup used");
         assert_eq!(back.world_time, data.world_time);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn version_1_saves_migrate_to_current() {
+        let dir = temp_dir("v1");
+        std::fs::create_dir_all(&dir).unwrap();
+        // A minimal save as written by version 1 (no buildings/deployables fields).
+        let v1 = "(version: 1, world: (seed: 9, size: 2048.0), world_time: 10.0, time_of_day: 12.0, nodes: (damaged: {}, depleted: {}), players: {})";
+        std::fs::write(save_path(&dir), v1).unwrap();
+        let data = read_save(&dir).unwrap().unwrap();
+        assert_eq!(data.version, SAVE_VERSION);
+        assert_eq!(data.world.seed, 9);
+        assert!(data.buildings.buildings.is_empty() && data.deployables.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

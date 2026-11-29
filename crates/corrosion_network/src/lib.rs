@@ -12,9 +12,11 @@
 
 use std::time::Duration;
 
+use corrosion_gameplay::building::{Building, BuildingId, PieceId, PieceKind, Tier};
+use corrosion_gameplay::deployables::{Deployable, DeployableId};
 use corrosion_gameplay::movement::MoveMode;
 use corrosion_gameplay::survival::Vitals;
-use corrosion_items::{CraftJob, ItemId, ItemStack, PlayerInventory, RecipeId, SlotRef};
+use corrosion_items::{CraftJob, Inventory, ItemId, ItemStack, PlayerInventory, RecipeId, SlotRef};
 use corrosion_shared::Vec3;
 use corrosion_world::WorldSettings;
 use corrosion_world::objects::ObjectId;
@@ -22,7 +24,7 @@ use renet::{ChannelConfig, ConnectionConfig, SendType};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Changes whenever the wire format changes incompatibly.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 /// Netcode protocol id ("CORROSN" + version byte).
 pub const PROTOCOL_ID: u64 = 0x434F_5252_4F53_4E00 | PROTOCOL_VERSION as u64;
 pub const DEFAULT_PORT: u16 = 28_015;
@@ -144,8 +146,23 @@ pub enum ClientMessage {
     Inventory(InventoryAction),
     Craft { recipe: RecipeId, count: u16 },
     CancelCraft { job: u32 },
-    Respawn,
+    /// Respawn on a beach, or at one of your sleeping bags.
+    Respawn { bag: Option<DeployableId> },
     Chat(String),
+    /// Place a building piece (needs a building plan in hand) where the view ray ends.
+    Build { kind: PieceKind, aim: Vec3, yaw: f32, rotation: u8 },
+    /// Hammer actions.
+    Upgrade { piece: PieceId, tier: Tier },
+    Demolish { piece: PieceId },
+    Rotate { piece: PieceId },
+    /// Place the deployable item in the active hotbar slot.
+    Deploy { aim: Vec3, yaw: f32 },
+    /// Open a door / container, or pick up an empty deployable's prompt target.
+    UseDeployable { id: DeployableId },
+    /// Light or extinguish a fire / furnace.
+    ToggleBurning { id: DeployableId },
+    /// Stop looking into a container.
+    CloseContainer,
 }
 
 /// Kind of a replicated entity (sent once, when it starts being replicated).
@@ -214,6 +231,21 @@ pub enum ServerMessage {
     Respawned { position: Vec3 },
     Chat { from: String, text: String },
     Notice(String),
+    /// Every building (bulk channel, on join).
+    Buildings(Vec<Building>),
+    BuildingUpdated(Building),
+    BuildingRemoved(BuildingId),
+    /// Every deployable (container contents stripped), on join.
+    Deployables(Vec<Deployable>),
+    DeployableUpdated(Deployable),
+    DeployableRemoved(DeployableId),
+    /// Contents of the container you opened (and later changes to it).
+    ContainerOpened { id: DeployableId, inventory: Inventory },
+    ContainerClosed,
+    /// Your sleeping bags (for the respawn screen).
+    SleepingBags(Vec<(DeployableId, Vec3)>),
+    /// Building pieces you may build on / doors you may open.
+    Authorised(Vec<BuildingId>),
 }
 
 #[derive(Debug)]

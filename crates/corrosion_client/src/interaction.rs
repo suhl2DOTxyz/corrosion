@@ -49,6 +49,8 @@ pub struct LookTarget {
     pub prompt: Option<String>,
     /// Name of a resource node the player can hit with tools.
     pub node: Option<String>,
+    /// Door or container under the crosshair.
+    pub deployable: Option<corrosion_gameplay::deployables::DeployableId>,
 }
 
 /// Local swing animation and cooldown.
@@ -96,6 +98,7 @@ fn camera_ray(cam: &Query<&GlobalTransform, With<PlayerCamera>>) -> Option<(Vec3
 
 fn primary_action(
     time: Res<Time>,
+    mode: Res<crate::building_tool::ToolMode>,
     mouse: Res<ButtonInput<MouseButton>>,
     local: Res<LocalState>,
     data: Res<Data>,
@@ -108,7 +111,7 @@ fn primary_action(
     if swing.anim < 1.0 {
         swing.anim = (swing.anim + dt / swing.swing_time.max(0.2)).min(1.0);
     }
-    if local.dead.is_some() || !mouse.pressed(MouseButton::Left) || swing.cooldown > 0.0 {
+    if local.dead.is_some() || !mouse.pressed(MouseButton::Left) || swing.cooldown > 0.0 || !mode.allows_swing() {
         return;
     }
     let melee = local
@@ -128,6 +131,7 @@ fn interact_and_drop(
     keys: Res<ButtonInput<KeyCode>>,
     binds: Res<Keybinds>,
     local: Res<LocalState>,
+    target: Res<LookTarget>,
     client: Option<ResMut<RenetClient>>,
     cam: Query<&GlobalTransform, With<PlayerCamera>>,
 ) {
@@ -138,7 +142,10 @@ fn interact_and_drop(
     if binds.just_pressed(Action::Interact, &keys)
         && let Some((origin, dir)) = camera_ray(&cam)
     {
-        send(&mut client, &ClientMessage::Interact { origin, dir });
+        match target.deployable {
+            Some(id) => send(&mut client, &ClientMessage::UseDeployable { id }),
+            None => send(&mut client, &ClientMessage::Interact { origin, dir }),
+        }
     }
     if binds.just_pressed(Action::Drop, &keys)
         && let Some(stack) = local.active_item()
@@ -157,10 +164,14 @@ fn update_look_target(
     binds: Res<Keybinds>,
     cam: Query<&GlobalTransform, With<PlayerCamera>>,
     items: Query<(&RemoteEntity, &DroppedItemView)>,
+    structures: Res<crate::structures::ClientStructures>,
+    tool: Res<crate::building_tool::BuildTool>,
+    mode: Res<crate::building_tool::ToolMode>,
     mut target: ResMut<LookTarget>,
 ) {
     target.prompt = None;
     target.node = None;
+    target.deployable = None;
     let (Some(world), Some(nodes)) = (world, nodes) else { return };
     let Some((origin, dir)) = camera_ray(&cam) else { return };
     let key = crate::keys::key_name(binds.key(Action::Interact));
@@ -176,8 +187,47 @@ fn update_look_target(
             best_item = Some((h.distance, format!("[{key}] Pick up {name} x{}", view.count)));
         }
     }
-    let hit = world.with_collision(&removed, None, |col| col.raycast(origin, dir, range.max(3.5)));
+    // Building tools show their own status.
+    match *mode {
+        crate::building_tool::ToolMode::Build => {
+            target.prompt = Some(match &tool.message {
+                Some(m) => m.clone(),
+                None => format!("{}  ·  LMB place  ·  RMB choose piece  ·  R rotate", tool.kind.label()),
+            });
+            return;
+        }
+        crate::building_tool::ToolMode::Deploy(k) => {
+            target.prompt = Some(tool.message.clone().unwrap_or_else(|| format!("LMB place {}", k.label())));
+            return;
+        }
+        crate::building_tool::ToolMode::Hammer(_) => {
+            target.prompt = Some("LMB  ·  upgrade / rotate / demolish".into());
+            return;
+        }
+        crate::building_tool::ToolMode::Swing => {}
+    }
+    let hit = world.with_collision(&removed, Some(&structures.index), |col| col.raycast(origin, dir, range.max(3.5)));
     let hit_dist = hit.map_or(f32::MAX, |h| h.0.distance);
+    // Doors and containers.
+    if let Some((h, corrosion_gameplay::structures::StructureHit::Deployable(id))) = structures.index.raycast(origin, dir, 3.0)
+        && h.distance <= hit_dist + 0.05
+        && let Some(d) = structures.deployables.get(&id)
+    {
+        let action = if d.kind.is_door() {
+            if d.active { "Close door" } else { "Open door" }.to_string()
+        } else if d.container.is_some() || d.kind.container_slots() > 0 {
+            format!("Open {}", d.kind.label())
+        } else {
+            String::new()
+        };
+        if !action.is_empty() {
+            target.prompt = Some(format!("[{key}] {action}"));
+            target.deployable = Some(id);
+        } else {
+            target.prompt = Some(d.kind.label().to_string());
+        }
+        return;
+    }
     if let Some((d, prompt)) = best_item
         && d < hit_dist
     {

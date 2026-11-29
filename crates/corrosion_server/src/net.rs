@@ -106,6 +106,7 @@ pub fn process_connections(
                         new_character(&state, &name, seed)
                     }
                 };
+                let identity_for_msgs = identity.clone();
                 let entity = spawn_player(&mut commands, &mut state, client_id, identity, record.clone());
                 state.clients.insert(client_id, entity);
                 info!("'{name}' connected as client {client_id} ({} online)", state.clients.len());
@@ -133,6 +134,12 @@ pub fn process_connections(
                 send(&mut server, client_id, Channel::Reliable, &ServerMessage::Vitals(record.vitals.clone()));
                 send(&mut server, client_id, Channel::Reliable, &ServerMessage::KnownRecipes(record.known_recipes.clone()));
                 send(&mut server, client_id, Channel::Reliable, &ServerMessage::Crafting(record.crafting.jobs.iter().cloned().collect()));
+                send(&mut server, client_id, Channel::Bulk, &ServerMessage::Buildings(state.buildings.buildings.clone()));
+                let deployables = state.deployables.values().map(crate::structures::public_view).collect();
+                send(&mut server, client_id, Channel::Bulk, &ServerMessage::Deployables(deployables));
+                let own: Vec<_> = state.buildings.buildings.iter().filter(|b| b.is_owner(&identity_for_msgs)).map(|b| b.id).collect();
+                send(&mut server, client_id, Channel::Reliable, &ServerMessage::Authorised(own));
+                send(&mut server, client_id, Channel::Reliable, &ServerMessage::SleepingBags(crate::structures::sleeping_bags(&state, &identity_for_msgs)));
                 if record.dead {
                     send(&mut server, client_id, Channel::Reliable, &ServerMessage::Died { cause: "You died while away".into() });
                 }

@@ -27,4 +27,21 @@
     (id: "hide_trousers", output: "hide_trousers", inputs: [("leather", 12), ("cloth", 5)], time: 10.0),
     (id: "hide_boots", output: "hide_boots", inputs: [("leather", 8)], time: 8.0),
     (id: "bone_helmet", output: "bone_helmet", inputs: [("bone_fragments", 40), ("rope", 1), ("cloth", 10)], time: 12.0),
+
+    // ------------------------------------------------------------ building
+    (id: "building_plan", output: "building_plan", inputs: [("wood", 20)], time: 2.0),
+    (id: "hammer", output: "hammer", inputs: [("wood", 100)], time: 4.0),
+    (id: "wooden_door", output: "wooden_door", inputs: [("wood", 300)], time: 10.0),
+    (id: "storage_box", output: "storage_box", inputs: [("wood", 250)], time: 8.0),
+    (id: "sleeping_bag", output: "sleeping_bag", inputs: [("cloth", 30)], time: 6.0),
+    (id: "campfire", output: "campfire", inputs: [("wood", 100)], time: 4.0),
+    (id: "furnace", output: "furnace", inputs: [("stone", 200), ("wood", 100)], time: 15.0),
+    (id: "workbench", output: "workbench", inputs: [("wood", 500), ("stone", 100)], time: 20.0),
+
+    // ------------------------------------------------------------ workbench tier
+    (id: "metal_hatchet", output: "metal_hatchet", inputs: [("metal_fragments", 75), ("wood", 100)], time: 15.0, station: Workbench),
+    (id: "metal_pickaxe", output: "metal_pickaxe", inputs: [("metal_fragments", 100), ("wood", 100)], time: 15.0, station: Workbench),
+    (id: "metal_door", output: "metal_door", inputs: [("metal_fragments", 150), ("wood", 100)], time: 20.0, station: Workbench),
+    (id: "metal_blade", output: "metal_blade", inputs: [("metal_fragments", 20)], time: 6.0, station: Workbench),
+    (id: "gunpowder", output: "gunpowder", amount: 10, inputs: [("sulfur", 10), ("charcoal", 20)], time: 5.0, station: Workbench),
 ]

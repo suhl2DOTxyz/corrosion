@@ -230,7 +230,9 @@ fn toggle_pause(
     if keys.just_pressed(KeyCode::Escape) {
         match state.get() {
             InGameMenu::None => next.set(InGameMenu::Paused),
-            InGameMenu::Paused | InGameMenu::Inventory => next.set(InGameMenu::None),
+            InGameMenu::Paused | InGameMenu::Inventory | InGameMenu::Container | InGameMenu::BuildMenu | InGameMenu::Hammer | InGameMenu::Chat => {
+                next.set(InGameMenu::None)
+            }
             InGameMenu::Dead => {}
         }
     }
@@ -261,7 +263,8 @@ fn spawn_pause_menu(mut commands: Commands, session: Option<Res<Session>>) {
     });
 }
 
-fn spawn_death_screen(mut commands: Commands, local: Res<LocalState>) {
+fn spawn_death_screen(mut commands: Commands, local: Res<LocalState>, structures: Res<crate::structures::ClientStructures>) {
+    let bags = structures.bags.clone();
     let cause = local.dead.clone().unwrap_or_else(|| "You died".into());
     commands
         .spawn((
@@ -284,9 +287,17 @@ fn spawn_death_screen(mut commands: Commands, local: Res<LocalState>) {
             root.spawn((text(cause, 18.0, theme::TEXT), Node { margin: UiRect::bottom(px(24)), ..default() }));
             root.spawn(menu_button("Respawn on a beach")).observe(|_: On<Activate>, client: Option<ResMut<RenetClient>>| {
                 if let Some(mut c) = client {
-                    crate::net::send(&mut c, &ClientMessage::Respawn);
+                    crate::net::send(&mut c, &ClientMessage::Respawn { bag: None });
                 }
             });
+            for (i, (id, pos)) in bags.into_iter().enumerate() {
+                let label = format!("Sleeping bag {}  ({:.0}, {:.0})", i + 1, pos.x, pos.z);
+                root.spawn(menu_button(&label)).observe(move |_: On<Activate>, client: Option<ResMut<RenetClient>>| {
+                    if let Some(mut c) = client {
+                        crate::net::send(&mut c, &ClientMessage::Respawn { bag: Some(id) });
+                    }
+                });
+            }
             root.spawn(menu_button("Quit to menu")).observe(|_: On<Activate>, mut next: ResMut<NextState<AppState>>| {
                 next.set(AppState::MainMenu);
             });

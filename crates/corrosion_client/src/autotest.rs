@@ -18,6 +18,7 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy_renet::RenetClient;
 use corrosion_network::ClientMessage;
+use corrosion_gameplay::deployables::DeployableKind;
 use corrosion_world::Biome;
 use corrosion_world::objects::{ObjectClass, WorldObject};
 
@@ -211,6 +212,20 @@ fn find_biome_targets(world: &GameWorld) -> Vec<(Biome, Vec3)> {
     out
 }
 
+const DIGITS: [KeyCode; 6] = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
+
+/// Moves an item (wherever it is in main) into a hotbar slot and selects that
+/// slot by pressing its number key (the real input path).
+fn equip_to_hotbar(client: &mut RenetClient, keys: &mut ButtonInput<KeyCode>, local: &LocalState, data: &Data, item: &str, slot: u8) {
+    let id = data.0.items.expect_id(item);
+    let to = SlotRef::new(ContainerId::Hotbar, slot as usize);
+    if let Some(i) = local.inventory.main.slots.iter().position(|s| s.is_some_and(|s| s.item == id)) {
+        let from = SlotRef::new(ContainerId::Main, i);
+        send(client, &ClientMessage::Inventory(corrosion_network::InventoryAction::Move { from, to, amount: None }));
+    }
+    keys.press(DIGITS[slot as usize]);
+}
+
 fn nearest_tree(world: &GameWorld, from: Vec3) -> Option<WorldObject> {
     let mut best: Option<(f32, WorldObject)> = None;
     world.objects.for_each_in(from - Vec3::splat(120.0), from + Vec3::splat(120.0), |o| {
@@ -235,6 +250,7 @@ fn drive(
     diagnostics: Res<DiagnosticsStore>,
     local: Res<LocalState>,
     data: Res<Data>,
+    structures: Res<crate::structures::ClientStructures>,
     menu: Res<State<InGameMenu>>,
     client: Option<ResMut<RenetClient>>,
     mut player: Query<(&mut Motor, &mut Look), With<LocalPlayer>>,
@@ -258,6 +274,9 @@ fn drive(
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
     };
     let pos = motor.state.position;
+    for d in DIGITS {
+        keys.release(d);
+    }
     let items = &data.0.items;
     let count = |name: &str| local.inventory.count(items.expect_id(name));
     let next_step = |at: &mut Autotest| {
@@ -365,11 +384,178 @@ fn drive(
                 next_step(&mut at);
             }
         }
+        // Building: go to open grassland and get materials.
+        6 => {
+            let target = at.biome_targets.iter().find(|(b, _)| *b == Biome::Grassland).map(|t| t.1).unwrap_or(pos);
+            if once(&mut at, 0, 0.0) {
+                send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", target.x, target.z)));
+                for g in ["/give wood 6000", "/give stone 3000", "/give building_plan 1", "/give hammer 1", "/give wooden_door 1", "/give storage_box 1", "/give campfire 1"] {
+                    send(&mut client, &ClientMessage::Chat(g.into()));
+                }
+                send(&mut client, &ClientMessage::Chat("/time 10".into()));
+            }
+            if once(&mut at, 1, 1.5) {
+                equip_to_hotbar(&mut client, &mut keys, &local, &data, "building_plan", 2);
+            }
+            if at.timer > 3.0 && loaded {
+                next_step(&mut at);
+            }
+        }
+        // First foundation through the real tool: aim at the ground and click.
+        7 => {
+            look.pitch = -0.6;
+            if once(&mut at, 0, 0.5) {
+                mouse.press(MouseButton::Left);
+            }
+            if once(&mut at, 1, 0.6) {
+                mouse.release(MouseButton::Left);
+            }
+            if at.timer > 2.0 {
+                at.check(structures.buildings.buildings.len() == 1, "building plan places a foundation via the preview tool");
+                next_step(&mut at);
+            }
+        }
+        // Grow the base with direct build requests relative to the first foundation.
+        8 => {
+            let Some(b) = structures.buildings.buildings.first().cloned() else {
+                at.step = 13;
+                return;
+            };
+            let w = |l: Vec3| b.to_world(l);
+            if once(&mut at, 0, 0.1) {
+                use corrosion_gameplay::building::PieceKind::*;
+                let yaw = look.yaw;
+                let mut build = |kind, l: Vec3| send(&mut client, &ClientMessage::Build { kind, aim: w(l), yaw, rotation: 0 });
+                build(Foundation, Vec3::new(3.0, 0.0, 0.0));
+                build(Wall, Vec3::new(-1.4, 1.0, 0.0));
+                build(Wall, Vec3::new(0.0, 1.0, -1.4));
+                build(Wall, Vec3::new(0.0, 1.0, 1.4));
+                build(Window, Vec3::new(3.0, 1.0, -1.4));
+                build(Wall, Vec3::new(3.0, 1.0, 1.4));
+                build(Doorway, Vec3::new(4.4, 1.0, 0.0));
+                build(Floor, Vec3::new(0.0, 3.0, 0.0));
+                build(Floor, Vec3::new(3.0, 3.0, 0.0));
+            }
+            if once(&mut at, 1, 1.0) {
+                equip_to_hotbar(&mut client, &mut keys, &local, &data, "hammer", 3);
+            }
+            if once(&mut at, 2, 2.0) {
+                // Upgrade some walls (hammer in hand).
+                let walls: Vec<_> = b.pieces.iter().map(|p| p.id).collect();
+                let current = structures.buildings.get(b.id).map(|b| b.pieces.clone()).unwrap_or_default();
+                for (i, p) in current.iter().enumerate() {
+                    let tier = match i % 3 {
+                        0 => corrosion_gameplay::building::Tier::Stone,
+                        1 => corrosion_gameplay::building::Tier::Wood,
+                        _ => corrosion_gameplay::building::Tier::Metal,
+                    };
+                    if p.kind != corrosion_gameplay::building::PieceKind::Foundation || i == 0 {
+                        send(&mut client, &ClientMessage::Upgrade { piece: p.id, tier });
+                    }
+                }
+                let _ = walls;
+            }
+            if once(&mut at, 3, 3.0) {
+                equip_to_hotbar(&mut client, &mut keys, &local, &data, "wooden_door", 4);
+            }
+            if once(&mut at, 4, 4.0) {
+                send(&mut client, &ClientMessage::Deploy { aim: w(Vec3::new(4.5, 1.0, 0.0)), yaw: 0.0 });
+            }
+            if once(&mut at, 5, 4.5) {
+                equip_to_hotbar(&mut client, &mut keys, &local, &data, "storage_box", 5);
+            }
+            if once(&mut at, 6, 5.5) {
+                send(&mut client, &ClientMessage::Deploy { aim: w(Vec3::new(-0.6, 0.1, 0.6)), yaw: b.yaw });
+            }
+            if once(&mut at, 7, 6.0) {
+                equip_to_hotbar(&mut client, &mut keys, &local, &data, "campfire", 5);
+            }
+            if once(&mut at, 8, 7.0) {
+                send(&mut client, &ClientMessage::Deploy { aim: w(Vec3::new(3.0, 0.1, 0.3)), yaw: 0.0 });
+            }
+            if at.timer > 8.5 {
+                let pieces = structures.buildings.buildings.first().map_or(0, |b| b.pieces.len());
+                info!("AUTOTEST base has {pieces} pieces, {} deployables", structures.deployables.len());
+                at.check(pieces >= 9, "base built: foundations, walls, window, doorway, floors");
+                let upgraded = structures.buildings.buildings.first().is_some_and(|b| b.pieces.iter().any(|p| p.tier == corrosion_gameplay::building::Tier::Stone));
+                at.check(upgraded, "hammer upgrades pieces to stone");
+                at.check(structures.deployables.values().any(|d| d.kind.is_door()), "door fitted in the doorway");
+                at.check(structures.deployables.values().any(|d| d.kind == DeployableKind::StorageBox), "storage box placed");
+                next_step(&mut at);
+            }
+        }
+        // Light the campfire: open it, add wood, light.
+        9 => {
+            let fire = structures.deployables.values().find(|d| d.kind == DeployableKind::Campfire).map(|d| d.id);
+            let Some(fire) = fire else {
+                at.check(false, "campfire placed");
+                at.step = 11;
+                return;
+            };
+            if once(&mut at, 0, 0.1) {
+                let p = structures.deployables[&fire].position;
+                send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", p.x + 1.2, p.z + 1.2)));
+            }
+            if once(&mut at, 1, 1.0) {
+                send(&mut client, &ClientMessage::UseDeployable { id: fire });
+            }
+            if once(&mut at, 2, 1.6) {
+                let wood = data.0.items.expect_id("wood");
+                if let Some(i) = local.inventory.main.slots.iter().position(|s| s.is_some_and(|s| s.item == wood)) {
+                    let from = SlotRef::new(ContainerId::Main, i);
+                    let to = SlotRef::new(ContainerId::External(fire.0 as u64), 0);
+                    send(&mut client, &ClientMessage::Inventory(corrosion_network::InventoryAction::Move { from, to, amount: Some(50) }));
+                }
+            }
+            if once(&mut at, 3, 2.2) {
+                at.check(*menu.get() == InGameMenu::Container, "container screen opens for the campfire");
+                send(&mut client, &ClientMessage::ToggleBurning { id: fire });
+            }
+            if once(&mut at, 4, 3.0) {
+                shot(&mut at, "campfire_container");
+                keys.press(KeyCode::Escape);
+            }
+            if at.timer > 3.2 {
+                keys.release(KeyCode::Escape);
+            }
+            if at.timer > 4.0 {
+                at.check(structures.deployables.get(&fire).is_some_and(|d| d.active), "campfire is burning");
+                next_step(&mut at);
+            }
+        }
+        // Look at the base from outside, by day and by night.
+        10 => {
+            let Some(b) = structures.buildings.buildings.first().cloned() else {
+                next_step(&mut at);
+                return;
+            };
+            let view_from = b.to_world(Vec3::new(10.0, 0.0, 7.0));
+            if once(&mut at, 0, 0.1) {
+                send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", view_from.x, view_from.z)));
+            }
+            let center = b.to_world(Vec3::new(1.5, 1.5, 0.0));
+            let to = center - (pos + Vec3::Y * 1.65);
+            look.yaw = (-to.x).atan2(-to.z);
+            look.pitch = (to.y / Vec2::new(to.x, to.z).length()).atan();
+            if once(&mut at, 1, 2.5) {
+                shot(&mut at, "base_day");
+                send(&mut client, &ClientMessage::Chat("/time 22.5".into()));
+            }
+            if once(&mut at, 2, 5.0) {
+                shot(&mut at, "base_night");
+                send(&mut client, &ClientMessage::Chat("/time 10".into()));
+            }
+            if at.timer > 6.0 {
+                at.step = 13;
+                at.timer = 0.0;
+                at.done = 0;
+            }
+        }
         // Visit each biome via /tp.
-        s if s >= 6 && s - 6 < at.biome_targets.len() * 2 => {
-            let idx = (s - 6) / 2;
+        s if s >= 13 && s - 13 < at.biome_targets.len() * 2 => {
+            let idx = (s - 13) / 2;
             let (biome, target) = at.biome_targets[idx];
-            if (s - 6) % 2 == 0 {
+            if (s - 13) % 2 == 0 {
                 send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", target.x, target.z)));
                 look.pitch = -0.08;
                 next_step(&mut at);
