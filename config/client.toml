@@ -1,0 +1,30 @@
+# CORROSION client defaults.
+#
+# Your personal settings are saved to ~/.config/corrosion/client.toml
+# (or $XDG_CONFIG_HOME/corrosion/client.toml) and take precedence over this file.
+
+[display]
+resolution = [1600, 900]
+window_mode = "windowed"    # windowed | borderless | fullscreen
+vsync = true
+fps_limit = 0               # 0 = unlimited
+
+[graphics]
+quality = "medium"          # low | medium | high | ultra
+render_distance = 640.0     # metres (192 - 2048)
+shadows = "medium"          # off | low | medium | high
+fov_degrees = 80.0
+head_bob = true
+
+[audio]
+master_volume = 0.8
+effects_volume = 1.0
+ambient_volume = 0.7
+ui_volume = 0.8
+
+[controls]
+mouse_sensitivity = 1.0
+invert_y = false
+
+[player]
+name = "Survivor"

@@ -1,0 +1,9 @@
+/target
+**/*.rs.bk
+*.pdb
+/saves/
+/server_saves/
+*.tmp
+.DS_Store
+.idea/
+.vscode/

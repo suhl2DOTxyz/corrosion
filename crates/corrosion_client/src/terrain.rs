@@ -1,0 +1,329 @@
+//! Terrain chunk streaming: background mesh generation, LOD selection and
+//! unloading of chunks that leave the view distance.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use bevy::asset::RenderAssetUsages;
+use bevy::camera::primitives::Aabb;
+use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
+use corrosion_shared::{CHUNK_SIZE, ChunkCoord};
+use corrosion_world::terrain::{TerrainMeshData, build_terrain_mesh};
+
+use crate::AppState;
+use crate::settings::{ClientSettings, Quality};
+use crate::world::GameWorld;
+
+pub struct TerrainPlugin;
+
+impl Plugin for TerrainPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, create_terrain_material)
+            .add_systems(OnEnter(AppState::InGame), reset_streamer)
+            .add_systems(OnExit(AppState::InGame), reset_streamer)
+            .add_systems(
+                Update,
+                (schedule_chunks, receive_chunks).chain().run_if(in_state(AppState::InGame)),
+            );
+    }
+}
+
+/// Point around which terrain is streamed (normally the camera).
+#[derive(Component)]
+pub struct StreamingAnchor;
+
+#[derive(Resource)]
+pub struct TerrainMaterial(pub Handle<StandardMaterial>);
+
+struct LoadedChunk {
+    entity: Entity,
+    lod: u32,
+}
+
+/// Bookkeeping for streamed terrain chunks.
+#[derive(Resource, Default)]
+pub struct TerrainStreamer {
+    loaded: HashMap<ChunkCoord, LoadedChunk>,
+    pending: HashMap<ChunkCoord, (u32, Task<TerrainMeshData>)>,
+    pub stats: StreamStats,
+}
+
+#[derive(Default, Clone, Copy, Debug)]
+pub struct StreamStats {
+    pub loaded: usize,
+    pub pending: usize,
+    pub triangles: usize,
+}
+
+/// Desired LOD for a chunk at `dist` metres (centre to camera) or `None` if out of range.
+pub fn desired_lod(dist: f32, render_distance: f32, quality: Quality) -> Option<u32> {
+    if dist > render_distance + CHUNK_SIZE * 0.75 {
+        return None;
+    }
+    // Higher presets keep detail further out.
+    let scale: f32 = match quality {
+        Quality::Low => 0.75,
+        Quality::Medium => 1.0,
+        Quality::High => 1.35,
+        Quality::Ultra => 1.8,
+    };
+    Some(if dist < 100.0 * scale.max(1.0) {
+        0
+    } else if dist < 210.0 * scale {
+        1
+    } else if dist < 420.0 * scale {
+        2
+    } else {
+        3
+    })
+}
+
+fn reset_streamer(mut commands: Commands, streamer: Option<ResMut<TerrainStreamer>>) {
+    if let Some(mut s) = streamer {
+        for (_, chunk) in s.loaded.drain() {
+            commands.entity(chunk.entity).try_despawn();
+        }
+        s.pending.clear();
+    }
+    commands.insert_resource(TerrainStreamer::default());
+}
+
+fn schedule_chunks(
+    mut commands: Commands,
+    mut streamer: ResMut<TerrainStreamer>,
+    world: Option<Res<GameWorld>>,
+    settings: Res<ClientSettings>,
+    anchor: Query<&GlobalTransform, With<StreamingAnchor>>,
+) {
+    let Some(world) = world else { return };
+    let Ok(anchor) = anchor.single() else { return };
+    let pos = anchor.translation();
+    let render_distance = settings.graphics.render_distance;
+    let quality = settings.graphics.quality;
+    let size = world.generator.size();
+
+    // Unload chunks that are out of range (with hysteresis).
+    let to_unload: Vec<ChunkCoord> = streamer
+        .loaded
+        .keys()
+        .copied()
+        .filter(|c| c.center().distance(Vec2::new(pos.x, pos.z)) > render_distance + CHUNK_SIZE * 1.75)
+        .collect();
+    for c in to_unload {
+        if let Some(chunk) = streamer.loaded.remove(&c) {
+            commands.entity(chunk.entity).despawn();
+        }
+    }
+    streamer.pending.retain(|c, _| c.center().distance(Vec2::new(pos.x, pos.z)) <= render_distance + CHUNK_SIZE * 1.75);
+
+    // Find chunks that need (re)building, nearest first.
+    let radius = (render_distance / CHUNK_SIZE).ceil() as i32 + 1;
+    let center = ChunkCoord::from_world(pos.x, pos.z);
+    let max_chunk = (size / CHUNK_SIZE).ceil() as i32;
+    let mut wanted: Vec<(f32, ChunkCoord, u32)> = Vec::new();
+    for dz in -radius..=radius {
+        for dx in -radius..=radius {
+            let c = ChunkCoord::new(center.x + dx, center.z + dz);
+            // One ring of ocean chunks beyond the map edge is enough; water hides the rest.
+            if c.x < -1 || c.z < -1 || c.x > max_chunk || c.z > max_chunk {
+                continue;
+            }
+            let dist = c.center().distance(Vec2::new(pos.x, pos.z));
+            let Some(lod) = desired_lod(dist, render_distance, quality) else { continue };
+            let current = streamer.loaded.get(&c).map(|l| l.lod);
+            let pending = streamer.pending.get(&c).map(|p| p.0);
+            if current != Some(lod) && pending != Some(lod) {
+                wanted.push((dist, c, lod));
+            }
+        }
+    }
+    wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let max_inflight = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 8);
+    let pool = AsyncComputeTaskPool::get();
+    for (_, coord, lod) in wanted {
+        if streamer.pending.len() >= max_inflight {
+            break;
+        }
+        let generator = Arc::clone(&world.generator);
+        let task = pool.spawn(async move { build_terrain_mesh(&generator, coord, lod) });
+        streamer.pending.insert(coord, (lod, task));
+    }
+    streamer.stats.pending = streamer.pending.len();
+}
+
+fn receive_chunks(
+    mut commands: Commands,
+    mut streamer: ResMut<TerrainStreamer>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    material: Res<TerrainMaterial>,
+) {
+    let mut finished = Vec::new();
+    for (coord, (lod, task)) in streamer.pending.iter_mut() {
+        if let Some(data) = check_ready(task) {
+            finished.push((*coord, *lod, data));
+        }
+    }
+    for (coord, lod, data) in finished {
+        streamer.pending.remove(&coord);
+        let aabb = Aabb::from_min_max(
+            Vec3::new(0.0, data.min_height, 0.0),
+            Vec3::new(CHUNK_SIZE, data.max_height.max(data.min_height + 0.1), CHUNK_SIZE),
+        );
+        streamer.stats.triangles += data.indices.len() / 3;
+        let mesh = meshes.add(to_bevy_mesh(data));
+        let origin = coord.origin();
+        let entity = commands
+            .spawn((
+                Mesh3d(mesh),
+                MeshMaterial3d(material.0.clone()),
+                Transform::from_xyz(origin.x, 0.0, origin.y),
+                aabb,
+                DespawnOnExit(AppState::InGame),
+                Name::new(format!("Terrain {},{} lod{}", coord.x, coord.z, lod)),
+            ))
+            .id();
+        if let Some(old) = streamer.loaded.insert(coord, LoadedChunk { entity, lod }) {
+            commands.entity(old.entity).despawn();
+        }
+    }
+    streamer.stats.loaded = streamer.loaded.len();
+}
+
+fn to_bevy_mesh(d: TerrainMeshData) -> Mesh {
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, d.positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, d.normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, d.uvs)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, d.colors)
+        .with_inserted_indices(Indices::U32(d.indices))
+}
+
+fn create_terrain_material(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let detail = images.add(generate_detail_texture(256, 0xC0FF_EE11));
+    let material = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        base_color_texture: Some(detail),
+        perceptual_roughness: 0.93,
+        reflectance: 0.18,
+        ..default()
+    });
+    commands.insert_resource(TerrainMaterial(material));
+}
+
+/// Tileable grayscale ground-detail texture with a full mip chain.
+pub fn generate_detail_texture(size: u32, seed: u64) -> Image {
+    let base = tileable_value_noise(size, seed);
+    // Build mip chain by 2x2 box filtering.
+    let mut levels: Vec<Vec<f32>> = vec![base];
+    let mut s = size;
+    while s > 1 {
+        let prev = levels.last().expect("at least one level");
+        let ns = s / 2;
+        let mut next = vec![0.0; (ns * ns) as usize];
+        for y in 0..ns {
+            for x in 0..ns {
+                let i = |xx: u32, yy: u32| prev[(yy * s + xx) as usize];
+                next[(y * ns + x) as usize] =
+                    0.25 * (i(2 * x, 2 * y) + i(2 * x + 1, 2 * y) + i(2 * x, 2 * y + 1) + i(2 * x + 1, 2 * y + 1));
+            }
+        }
+        levels.push(next);
+        s = ns;
+    }
+    let mip_count = levels.len() as u32;
+    let mut data = Vec::new();
+    for level in &levels {
+        for &v in level {
+            let b = (v.clamp(0.0, 1.0) * 255.0) as u8;
+            data.extend_from_slice(&[b, b, b, 255]);
+        }
+    }
+    let base_len = (size * size * 4) as usize;
+    let mut image = Image::new(
+        Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        data[..base_len].to_vec(),
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.data = Some(data);
+    image.texture_descriptor.mip_level_count = mip_count;
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
+        anisotropy_clamp: 4,
+        ..default()
+    });
+    image
+}
+
+/// Multi-octave periodic value noise remapped to a bright range (0.8..1.0) so
+/// it adds grain without darkening the vertex-coloured ground too much.
+fn tileable_value_noise(size: u32, seed: u64) -> Vec<f32> {
+    use corrosion_shared::rng::Pcg32;
+    let mut out = vec![0.0f32; (size * size) as usize];
+    let mut rng = Pcg32::new(seed);
+    let mut amp = 1.0;
+    let mut total = 0.0;
+    for cells in [8u32, 16, 32, 64, 128] {
+        let grid: Vec<f32> = (0..cells * cells).map(|_| rng.next_f32()).collect();
+        let g = |x: u32, y: u32| grid[((y % cells) * cells + (x % cells)) as usize];
+        for y in 0..size {
+            for x in 0..size {
+                let fx = x as f32 * cells as f32 / size as f32;
+                let fy = y as f32 * cells as f32 / size as f32;
+                let (x0, y0) = (fx.floor() as u32, fy.floor() as u32);
+                let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
+                let sx = tx * tx * (3.0 - 2.0 * tx);
+                let sy = ty * ty * (3.0 - 2.0 * ty);
+                let a = g(x0, y0) + (g(x0 + 1, y0) - g(x0, y0)) * sx;
+                let b = g(x0, y0 + 1) + (g(x0 + 1, y0 + 1) - g(x0, y0 + 1)) * sx;
+                out[(y * size + x) as usize] += (a + (b - a) * sy) * amp;
+            }
+        }
+        total += amp;
+        amp *= 0.8;
+    }
+    for v in &mut out {
+        let n = *v / total; // ~0.5 average
+        *v = 0.8 + 0.2 * ((n - 0.25) / 0.5).clamp(0.0, 1.0);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lod_increases_with_distance() {
+        let q = Quality::Medium;
+        let mut last = 0;
+        for d in [0.0, 50.0, 150.0, 300.0, 600.0] {
+            let lod = desired_lod(d, 1000.0, q).unwrap();
+            assert!(lod >= last);
+            last = lod;
+        }
+        assert_eq!(desired_lod(5000.0, 600.0, q), None);
+    }
+
+    #[test]
+    fn detail_texture_has_full_mip_chain() {
+        let img = generate_detail_texture(64, 1);
+        assert_eq!(img.texture_descriptor.mip_level_count, 7);
+        let expected: usize = (0..7).map(|l| (64usize >> l).pow(2) * 4).sum();
+        assert_eq!(img.data.as_ref().unwrap().len(), expected);
+    }
+}

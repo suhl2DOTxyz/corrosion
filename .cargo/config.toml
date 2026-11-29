@@ -1,0 +1,10 @@
+# CORROSION build configuration.
+#
+# Rust >= 1.90 links x86_64 Linux binaries with rust-lld by default, which is
+# already fast; no custom linker is required.
+#
+# If you have little free RAM (< 6 GB), limit parallel rustc jobs:
+#   CARGO_BUILD_JOBS=6 cargo build
+[alias]
+game = "run --bin corrosion"
+server = "run -p corrosion_server --bin corrosion-server"

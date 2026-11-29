@@ -1,0 +1,15 @@
+[package]
+name = "corrosion_gameplay"
+description = "Engine-independent gameplay rules for CORROSION (movement, survival, combat)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+corrosion_shared.workspace = true
+corrosion_world.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

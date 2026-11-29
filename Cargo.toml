@@ -1,0 +1,73 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = [".", "crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/suhl2DOTxyz/corrosion"
+rust-version = "1.97"
+
+[workspace.dependencies]
+# Engine. Each crate opts into exactly the Bevy features it needs.
+bevy = { version = "0.20.1", default-features = false }
+# Math types shared with Bevy (bevy_math 0.20 re-exports glam 0.33).
+glam = { version = "0.33", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+ron = "0.12"
+
+corrosion_shared = { path = "crates/corrosion_shared" }
+corrosion_world = { path = "crates/corrosion_world" }
+corrosion_gameplay = { path = "crates/corrosion_gameplay" }
+corrosion_client = { path = "crates/corrosion_client" }
+
+[package]
+name = "corrosion"
+description = "CORROSION - an open-world multiplayer survival sandbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "corrosion"
+path = "src/main.rs"
+
+[dependencies]
+corrosion_client.workspace = true
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+type_complexity = "allow"
+too_many_arguments = "allow"
+
+[lints]
+workspace = true
+
+# Development builds: optimise our own code a little and dependencies fully,
+# so the game is playable in debug builds on integrated graphics.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 16
+strip = "debuginfo"
+
+# Fully optimised distributable build: `cargo build --profile dist`.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+strip = true
