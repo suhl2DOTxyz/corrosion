@@ -12,7 +12,7 @@ use corrosion_world::collision::Shape;
 use crate::AppState;
 use crate::InGameMenu;
 use crate::settings::ClientSettings;
-use crate::world::GameWorld;
+use crate::world::{GameWorld, RemovedObjects};
 
 pub struct PlayerPlugin;
 
@@ -116,6 +116,7 @@ fn player_movement(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     world: Option<Res<GameWorld>>,
+    removed: Res<RemovedObjects>,
     params: Res<MoveParamsRes>,
     mut q: Query<(&mut Motor, &Look, &mut Transform), With<LocalPlayer>>,
 ) {
@@ -142,9 +143,10 @@ fn player_movement(
         crouch: keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::KeyC),
     };
     motor.input = input;
-    let collision = world.collision();
     let Motor { state, scratch, .. } = &mut *motor;
-    simulate(state, &input, &params.0, &MoveModifiers::default(), &collision, time.delta_secs(), scratch);
+    world.with_collision(&removed, None, |collision| {
+        simulate(state, &input, &params.0, &MoveModifiers::default(), collision, time.delta_secs(), scratch);
+    });
 
     // Keep the player on the map.
     let size = world.generator.size();

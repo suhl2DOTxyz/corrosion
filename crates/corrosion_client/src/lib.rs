@@ -11,6 +11,8 @@ pub mod display;
 pub mod environment;
 pub mod hud;
 pub mod menu;
+pub mod models;
+pub mod objects;
 pub mod player;
 pub mod settings;
 pub mod terrain;
@@ -62,6 +64,7 @@ pub fn run() {
             menu::MenuPlugin,
             hud::HudPlugin,
             terrain::TerrainPlugin,
+            objects::ObjectRenderPlugin,
             environment::EnvironmentPlugin,
             player::PlayerPlugin,
             autotest::AutotestPlugin,

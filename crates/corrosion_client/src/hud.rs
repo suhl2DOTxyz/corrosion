@@ -7,6 +7,7 @@ use corrosion_shared::ChunkCoord;
 use crate::AppState;
 use crate::environment::TimeOfDay;
 use crate::player::{LocalPlayer, Motor};
+use crate::objects::ObjectStreamer;
 use crate::terrain::TerrainStreamer;
 use crate::ui::{text, theme};
 use crate::world::GameWorld;
@@ -78,6 +79,7 @@ fn update_debug(
     diagnostics: Res<DiagnosticsStore>,
     world: Option<Res<GameWorld>>,
     streamer: Option<Res<TerrainStreamer>>,
+    objects: Option<Res<ObjectStreamer>>,
     tod: Res<TimeOfDay>,
     player: Query<&Motor, With<LocalPlayer>>,
     mut q: Query<(&mut Text, &mut Visibility), With<DebugText>>,
@@ -118,7 +120,11 @@ fn update_debug(
         );
     }
     if let Some(st) = streamer {
-        s += &format!("chunks {} (+{} building)\n", st.stats.loaded, st.stats.pending);
+        s += &format!("terrain chunks {} (+{} building)", st.stats.loaded, st.stats.pending);
+        if let Some(o) = objects {
+            s += &format!("  object chunks {}", o.loaded_count());
+        }
+        s += "\n";
     }
     let h = tod.hours;
     s += &format!("time {:02}:{:02}  [F3] toggle", h as u32, ((h.fract()) * 60.0) as u32);
