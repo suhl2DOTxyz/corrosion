@@ -124,11 +124,17 @@ impl Default for AudioSettings {
 pub struct ControlSettings {
     pub mouse_sensitivity: f32,
     pub invert_y: bool,
+    /// Action name -> key name (see `crate::keys`).
+    pub keys: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for ControlSettings {
     fn default() -> Self {
-        Self { mouse_sensitivity: 1.0, invert_y: false }
+        Self {
+            mouse_sensitivity: 1.0,
+            invert_y: false,
+            keys: crate::keys::Action::ALL.iter().map(|a| (a.id().to_string(), crate::keys::key_name(a.default_key()).to_string())).collect(),
+        }
     }
 }
 

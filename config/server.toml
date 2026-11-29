@@ -1,0 +1,18 @@
+# CORROSION dedicated server configuration.
+# Run with: cargo run --release -p corrosion_server --bin corrosion-server -- --config config/server.toml
+
+name = "CORROSION Server"
+motd = "Welcome. Trust no one."
+bind_address = "0.0.0.0"     # listen on all interfaces
+port = 28015                 # UDP
+max_players = 32
+world_seed = 1337            # only used when creating a new world
+world_size = 2048.0          # metres (1024 - 8192); only used for new worlds
+save_dir = "server_saves/default"
+tick_rate = 30               # simulation ticks per second (10 - 60)
+autosave_secs = 300          # 0 disables autosave
+day_length_secs = 2700.0     # real seconds per in-game day
+pvp = true
+gather_rate = 1.0            # multiplier on gathered resources
+allow_cheats = false         # /tp /give /time /heal for everyone (testing only)
+# data_dir = "mods/my_mod"   # optional items.ron / recipes.ron overrides

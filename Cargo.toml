@@ -18,10 +18,18 @@ glam = { version = "0.33", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 ron = "0.12"
+postcard = { version = "1.2", default-features = false, features = ["use-std"] }
+renet = "2.0.1"
+renet_netcode = "2.0.1"
+bevy_renet = { version = "6.0.0", default-features = false, features = ["netcode"] }
+rand = "0.10"
 
 corrosion_shared = { path = "crates/corrosion_shared" }
 corrosion_world = { path = "crates/corrosion_world" }
 corrosion_gameplay = { path = "crates/corrosion_gameplay" }
+corrosion_items = { path = "crates/corrosion_items" }
+corrosion_network = { path = "crates/corrosion_network" }
+corrosion_server = { path = "crates/corrosion_server" }
 corrosion_client = { path = "crates/corrosion_client" }
 
 [package]

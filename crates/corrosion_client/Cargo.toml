@@ -11,6 +11,10 @@ bevy = { workspace = true, features = ["3d", "ui", "audio", "wav"] }
 corrosion_shared.workspace = true
 corrosion_world.workspace = true
 corrosion_gameplay.workspace = true
+corrosion_items.workspace = true
+corrosion_network.workspace = true
+corrosion_server.workspace = true
+bevy_renet.workspace = true
 serde.workspace = true
 toml.workspace = true
 

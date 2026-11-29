@@ -25,7 +25,8 @@ impl Plugin for PlayerPlugin {
             .add_systems(
                 Update,
                 (
-                    (mouse_look, player_movement).chain().run_if(in_state(InGameMenu::None)),
+                    mouse_look.run_if(in_state(InGameMenu::None)),
+                    player_movement.run_if(in_state(InGameMenu::None).or_else(in_state(InGameMenu::Inventory))),
                     update_camera,
                 )
                     .chain()
@@ -64,6 +65,15 @@ pub struct PlayerCamera {
     bob_amount: f32,
     land_dip: f32,
     land_velocity: f32,
+}
+
+impl PlayerCamera {
+    /// Forgets smoothing state (after teleports).
+    pub fn reset_smoothing(&mut self) {
+        self.smoothed_eye = None;
+        self.land_dip = 0.0;
+        self.land_velocity = 0.0;
+    }
 }
 
 /// Spawns the local player at `feet`.
@@ -115,37 +125,50 @@ fn mouse_look(
 fn player_movement(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
+    binds: Res<crate::keys::Keybinds>,
     world: Option<Res<GameWorld>>,
     removed: Res<RemovedObjects>,
+    local: Res<crate::game_state::LocalState>,
     params: Res<MoveParamsRes>,
     mut q: Query<(&mut Motor, &Look, &mut Transform), With<LocalPlayer>>,
 ) {
     let Some(world) = world else { return };
     let Ok((mut motor, look, mut transform)) = q.single_mut() else { return };
+    use crate::keys::Action;
     let mut wish = SVec2::ZERO;
-    if keys.pressed(KeyCode::KeyW) {
+    if binds.pressed(Action::Forward, &keys) {
         wish.y += 1.0;
     }
-    if keys.pressed(KeyCode::KeyS) {
+    if binds.pressed(Action::Back, &keys) {
         wish.y -= 1.0;
     }
-    if keys.pressed(KeyCode::KeyD) {
+    if binds.pressed(Action::Right, &keys) {
         wish.x += 1.0;
     }
-    if keys.pressed(KeyCode::KeyA) {
+    if binds.pressed(Action::Left, &keys) {
         wish.x -= 1.0;
+    }
+    let dead = local.dead.is_some();
+    if dead {
+        wish = SVec2::ZERO;
     }
     let input = MoveInput {
         wish,
         yaw: look.yaw,
-        jump: keys.pressed(KeyCode::Space),
-        sprint: keys.pressed(KeyCode::ShiftLeft),
-        crouch: keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::KeyC),
+        jump: !dead && binds.pressed(Action::Jump, &keys),
+        sprint: binds.pressed(Action::Sprint, &keys),
+        crouch: binds.pressed(Action::Crouch, &keys),
     };
     motor.input = input;
+    let v = &local.vitals;
+    let mods = MoveModifiers {
+        can_sprint: v.can_sprint(),
+        can_jump: v.stamina >= 3.5,
+        speed_multiplier: v.speed_multiplier(),
+    };
     let Motor { state, scratch, .. } = &mut *motor;
     world.with_collision(&removed, None, |collision| {
-        simulate(state, &input, &params.0, &MoveModifiers::default(), collision, time.delta_secs(), scratch);
+        simulate(state, &input, &params.0, &mods, collision, time.delta_secs(), scratch);
     });
 
     // Keep the player on the map.

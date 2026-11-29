@@ -13,13 +13,25 @@ headless dedicated server.
 
 ## Features (current)
 
+- **Client-server from day one**: single player runs an embedded authoritative
+  server on a background thread and connects over loopback UDP, which is exactly the
+  same path as connecting to a dedicated server by IP
 - Deterministic procedural island worlds (seed + size), 8 land biomes: coast,
   grassland, temperate forest, dense woodland, swamp, desert, rocky mountains, snowfields
 - Streamed terrain chunks with 4 LOD levels built on background threads
-- First-person controller: walk, sprint, crouch, jump, swim, slopes, steps, fall tracking
+- 16 kinds of procedurally modelled trees, plants, rocks and ore deposits, merged
+  per chunk into single draw calls with 3 LODs, and collidable
+- Server-authoritative gathering (trees, stone, metal and sulfur ore, hemp, berries)
+  with tool tiers, durability and respawning resource nodes
+- Data-driven items (53) and recipes ([`assets/data`](assets/data)); inventory with
+  stacking, splitting, drag & drop, equipment slots, hotbar; crafting queue with cancel/refund
+- Survival: health, food, water, stamina, body temperature (clothing insulation,
+  wetness, day/night), bleeding, starvation, fall damage, death and respawn
+- First-person controller: walk, sprint, crouch, jump, swim, slopes, steps
 - Day/night lighting, distance fog, sea surface and underwater fog
-- Scalable graphics (quality preset, render distance, shadows, FOV)
-- Main menu, pause menu, F3 debug overlay, F12 screenshots
+- Persistent, versioned, crash-safe world saves (players, inventories, depleted nodes)
+- Main menu, direct connect, settings (display, graphics, audio, mouse, key rebinding),
+  pause menu, death screen, F3 debug overlay, F12 screenshots
 
 ## Installing on Arch Linux / CachyOS
 
@@ -85,9 +97,33 @@ cargo clippy --workspace --all-targets
 | Shift | Sprint |
 | Ctrl / C | Crouch (dive while swimming) |
 | Space | Jump (rise while swimming) |
+| Left mouse | Swing tool / gather |
+| E | Interact: pick up, gather plants, drink water |
+| Tab | Inventory and crafting |
+| 1-6 / mouse wheel | Select hotbar slot |
+| G | Drop held item |
 | Esc | Pause menu |
 | F3 | Toggle debug overlay |
 | F12 | Screenshot (saved to `~/.config/corrosion/screenshots/`) |
+
+## Multiplayer
+
+Run a dedicated server (headless, no GPU needed):
+
+```sh
+cargo run --release -p corrosion_server --bin corrosion-server -- --config config/server.toml
+```
+
+Open UDP port 28015 (default) in your firewall. Players choose **Connect to
+server** in the main menu and enter `host:port`. There are no accounts: each
+client keeps a random identity key per server (in
+`~/.config/corrosion/identities.toml`), which the server uses to restore that
+player's character. `Ctrl+C` saves the world and shuts the server down cleanly.
+
+Single-player worlds are saved to `~/.local/share/corrosion/saves/singleplayer/`.
+Single player enables the admin commands `/tp x z`, `/give item [count]`,
+`/time hour` and `/heal` (type them in chat once chat input is available, or
+set `allow_cheats = true` on a private server).
 
 ## Configuration
 
@@ -103,8 +139,11 @@ On integrated graphics, `quality = "low"`, `shadows = "low"` and
 cargo run --release -- --autotest /tmp/corrosion-autotest
 ```
 
-This starts a game, drives the player with simulated input, visits each
-biome, saves screenshots to the given directory, logs average FPS and exits.
+This starts a real single-player session in a throwaway world, drives the
+game with simulated keyboard, mouse and UI-pointer input, checks the results
+reported by the server (gathering, crafting, equipping, drag and drop,
+teleporting to every biome), saves screenshots to the given directory, logs
+FPS and exits with a non-zero status if any check fails.
 
 ## Project layout
 
@@ -112,7 +151,10 @@ biome, saves screenshots to the given directory, logs average FPS and exits.
 crates/
   corrosion_shared/    constants, deterministic RNG, math helpers (no engine deps)
   corrosion_world/     procedural generation, terrain meshes, collision (no engine deps)
-  corrosion_gameplay/  movement and gameplay rules shared by client and server
+  corrosion_items/     data-driven items, inventories, crafting (no engine deps)
+  corrosion_gameplay/  movement, survival, gathering rules shared by client and server
+  corrosion_network/   wire protocol (renet channels + postcard messages)
+  corrosion_server/    authoritative server (dedicated binary + embeddable library)
   corrosion_client/    Bevy client: rendering, UI, input, audio
 src/main.rs            `corrosion` game executable
 config/                default configuration files

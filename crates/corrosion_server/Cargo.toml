@@ -1,0 +1,29 @@
+[package]
+name = "corrosion_server"
+description = "CORROSION authoritative game server (dedicated and embedded)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "corrosion-server"
+path = "src/main.rs"
+
+[dependencies]
+bevy = { workspace = true, features = ["std", "multi_threaded", "bevy_log"] }
+bevy_renet.workspace = true
+
+corrosion_shared.workspace = true
+corrosion_world.workspace = true
+corrosion_items.workspace = true
+corrosion_gameplay.workspace = true
+corrosion_network.workspace = true
+serde.workspace = true
+toml.workspace = true
+postcard.workspace = true
+ron.workspace = true
+ctrlc = "3.5"
+
+[lints]
+workspace = true

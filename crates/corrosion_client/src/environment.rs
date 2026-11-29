@@ -49,15 +49,12 @@ impl Default for TimeOfDay {
 impl TimeOfDay {
     /// Sun direction (pointing from the sun towards the world).
     pub fn sun_direction(&self) -> Vec3 {
-        // 06:00 sunrise in the east (+X), 18:00 sunset in the west, tilted south.
-        let angle = (self.hours - 6.0) / 24.0 * std::f32::consts::TAU;
-        let to_sun = Vec3::new(angle.cos(), angle.sin(), 0.35).normalize();
-        -to_sun
+        corrosion_gameplay::environment::sun_direction(self.hours)
     }
 
     /// Sun elevation in `[-1, 1]` (sine of the angle above the horizon).
     pub fn sun_height(&self) -> f32 {
-        -self.sun_direction().y
+        corrosion_gameplay::environment::sun_height(self.hours)
     }
 }
 

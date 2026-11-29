@@ -21,9 +21,11 @@ event (the old `Interaction` component is deprecated); hover state comes from
 ```
 corrosion_shared      <- no engine dependency
 corrosion_world       <- shared
-corrosion_gameplay    <- shared, world
-corrosion_client      <- all of the above + Bevy
-(corrosion_server)    <- all logic crates + minimal Bevy ECS (planned, Phase 6 groundwork earlier)
+corrosion_items       <- (serde/ron only)
+corrosion_gameplay    <- shared, world, items
+corrosion_network     <- gameplay, items, world + renet/postcard
+corrosion_server      <- all logic crates + headless Bevy ECS + bevy_renet
+corrosion_client      <- all of the above + Bevy renderer/UI (embeds the server for single player)
 ```
 
 The logic crates do not depend on Bevy. They compile in seconds, can be unit
@@ -73,15 +75,45 @@ Why: it is cheap, deterministic, needs no physics world on the server, and the
 crate (e.g. Avian) can be added later for debris, ragdolls or vehicles
 without touching the character controller.
 
-## Networking plan
+## Networking
 
-Client-server with an authoritative server (renet 2 / bevy_renet 6 over UDP
-with netcode). Single-player will run an embedded server on a background
-thread and connect over loopback, so there is one code path for every
-feature. Gameplay state (inventory, gathering, building, combat) lives on the
-server. Clients send intents and the server validates them. Movement is
-client-simulated with server-side validation (speed, collision and
-teleport checks) for responsiveness.
+* renet 2 over UDP with the netcode handshake in *unsecure* mode (no
+  matchmaker or token server; direct IP works). Three channels: reliable-ordered
+  commands/events, unreliable state (moves, snapshots, vitals), and a reliable
+  bulk channel for the initial world state.
+* Messages are serde enums (`ClientMessage`, `ServerMessage`) encoded with
+  postcard. A move update is under 48 bytes.
+* **Single player = embedded server.** `EmbeddedServer::start` builds the same
+  headless server app on a background thread, bound to `127.0.0.1:0`, and the
+  client connects to it over loopback. There is one code path for every feature.
+* **Authority.** The server owns inventories, vitals, crafting, resource nodes
+  and (later) buildings and combat. Clients send intents (swing along a view
+  ray, interact, inventory action, craft). The server re-does the ray cast
+  against its own collision world, checks tool cooldowns and reach, and replies
+  with authoritative state.
+* **Movement** is simulated on the client (responsive, no rubber-banding) and
+  validated on the server: max horizontal speed (stamina aware), max rise,
+  not under terrain, not inside solid objects, inside map bounds. Invalid moves
+  are answered with a rate-limited `Teleport` correction. Fall damage is
+  computed server-side from the observed trajectory.
+* **Identity** without accounts: the connect token carries a random 128-bit key
+  that the client generates per server and stores locally. The server keys player
+  records by it, so a malicious server cannot reuse your key elsewhere.
+* **Replication**: interest management per client (players within 450 m,
+  dropped items within 90 m). Entities are spawned/despawned reliably and their
+  states are sent in 15 Hz unreliable snapshots. Clients interpolate 100 ms
+  behind the server clock.
+* **Anti-abuse**: per-client message budget per tick, malformed messages
+  dropped, flooders disconnected, all client floats checked for finiteness.
+
+## Persistence
+
+* RON save (`world.ron`) with a `version` field. It is written to a temporary
+  file, fsynced, then atomically renamed; the previous save is kept as
+  `world.ron.bak` and used automatically if the main file is corrupt.
+* Saves newer than the server are refused. Older saves go through `migrate()`.
+* Autosave interval is configurable. Shutdown (Ctrl+C / SIGTERM on the dedicated
+  server, menu exit for single player) always saves.
 
 ## Testing
 

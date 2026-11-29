@@ -26,9 +26,20 @@ pub struct UiThemePlugin;
 
 impl Plugin for UiThemePlugin {
     fn build(&self, app: &mut App) {
+        // Replace Bevy's built-in font with Barlow Semi Condensed (SIL OFL 1.1),
+        // compiled into the binary so the game needs no external font files.
+        let mut fonts = app.world_mut().resource_mut::<Assets<Font>>();
+        let _ = fonts.insert(AssetId::default(), Font::from_bytes(FONT_REGULAR.to_vec()));
+        let _ = fonts.insert(BOLD_FONT.id(), Font::from_bytes(FONT_BOLD.to_vec()));
         app.add_systems(Update, style_buttons);
     }
 }
+
+const FONT_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/BarlowSemiCondensed-Medium.ttf");
+const FONT_BOLD: &[u8] = include_bytes!("../../../assets/fonts/BarlowSemiCondensed-Bold.ttf");
+
+/// Handle of the bold UI font (used for titles and headings).
+pub const BOLD_FONT: Handle<Font> = bevy::asset::uuid_handle!("6d0f8a52-3c1e-4b57-9a2e-c0bba5e7d001");
 
 /// Marker for buttons styled by the theme.
 #[derive(Component, Default)]
@@ -36,8 +47,10 @@ pub struct ThemedButton {
     pub selected: bool,
 }
 
+/// A text node; sizes of 18 px and up use the bold face.
 pub fn text(value: impl Into<String>, size: f32, color: Color) -> impl Bundle {
-    (Text::new(value), TextFont { font_size: FontSize::Px(size), ..default() }, TextColor(color))
+    let font = if size >= 18.0 { BOLD_FONT.into() } else { Default::default() };
+    (Text::new(value), TextFont { font, font_size: FontSize::Px(size), ..default() }, TextColor(color))
 }
 
 /// A wide menu button with a label. Attach behaviour with `.observe(|_: On<Activate>| ...)`.

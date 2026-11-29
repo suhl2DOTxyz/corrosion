@@ -8,20 +8,28 @@
 
 pub mod autotest;
 pub mod display;
+pub mod game_state;
 pub mod environment;
 pub mod hud;
+pub mod icons;
+pub mod interaction;
+pub mod inventory_ui;
+pub mod keys;
 pub mod menu;
 pub mod models;
+pub mod net;
 pub mod objects;
 pub mod player;
+pub mod remote;
 pub mod settings;
+pub mod settings_menu;
+pub mod slots;
 pub mod terrain;
 pub mod ui;
 pub mod world;
 
 use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
 use bevy::prelude::*;
-use corrosion_world::WorldSettings;
 
 use settings::ClientSettings;
 
@@ -30,16 +38,20 @@ use settings::ClientSettings;
 pub enum AppState {
     #[default]
     MainMenu,
+    /// Waiting for the server's welcome and initial world state.
+    Connecting,
     InGame,
 }
 
-/// Overlay menus while in game. Gameplay input only runs in `None`.
+/// Overlay menus while in game. Mouse look only runs in `None`.
 #[derive(SubStates, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[source(AppState = AppState::InGame)]
 pub enum InGameMenu {
     #[default]
     None,
     Paused,
+    Inventory,
+    Dead,
 }
 
 /// Builds and runs the game client.
@@ -59,36 +71,52 @@ pub fn run() {
         .init_state::<AppState>()
         .add_sub_state::<InGameMenu>()
         .add_plugins((
+            keys::KeysPlugin,
+            settings_menu::SettingsMenuPlugin,
             display::DisplayPlugin,
             ui::UiThemePlugin,
             menu::MenuPlugin,
             hud::HudPlugin,
+            net::NetPlugin,
+            game_state::GameStatePlugin,
             terrain::TerrainPlugin,
             objects::ObjectRenderPlugin,
             environment::EnvironmentPlugin,
             player::PlayerPlugin,
             autotest::AutotestPlugin,
         ))
-        .add_systems(OnEnter(AppState::InGame), start_session)
-        .add_systems(OnExit(AppState::InGame), end_session)
+        .add_plugins((
+            icons::IconPlugin,
+            slots::SlotsPlugin,
+            interaction::InteractionPlugin,
+            remote::RemotePlugin,
+            inventory_ui::InventoryUiPlugin,
+        ))
+        .add_systems(OnEnter(AppState::InGame), spawn_local_player)
+        .init_resource::<QuitAfterMenu>()
+        .add_systems(OnEnter(AppState::MainMenu), (end_session, quit_if_requested).chain().after(net::NetPlugin::end_connection_set()))
         .run();
 }
 
-/// Starts a local session: creates the world and spawns the player.
-fn start_session(mut commands: Commands) {
-    let world = world::GameWorld::new(WorldSettings::default());
-    let spawn = world.generator.find_spawn_point(0);
-    info!(
-        "Starting session: seed {} size {} m, spawn at {spawn}",
-        world.generator.seed(),
-        world.generator.size()
-    );
-    // Face the island centre.
-    let center = world.generator.size() * 0.5;
-    let to_center = Vec2::new(center - spawn.x, center - spawn.z);
-    let yaw = (-to_center.x).atan2(-to_center.y);
-    player::spawn_local_player(&mut commands, spawn + Vec3::Y * 0.5, yaw);
-    commands.insert_resource(world);
+/// Spawns our character where the server told us to be.
+fn spawn_local_player(mut commands: Commands, session: Res<net::Session>, world: Option<Res<world::GameWorld>>) {
+    let spawn = session.spawn.unwrap_or(Vec3::new(1024.0, 10.0, 1024.0));
+    let yaw = world.map_or(0.0, |w| {
+        let center = w.generator.size() * 0.5;
+        (-(center - spawn.x)).atan2(-(center - spawn.z))
+    });
+    player::spawn_local_player(&mut commands, spawn, yaw);
+}
+
+/// Set by "Quit game" in the pause menu: leave the session (saving a
+/// single-player world) and then exit.
+#[derive(Resource, Default)]
+pub struct QuitAfterMenu(pub bool);
+
+fn quit_if_requested(quit: Res<QuitAfterMenu>, mut exit: MessageWriter<AppExit>) {
+    if quit.0 {
+        exit.write(AppExit::Success);
+    }
 }
 
 fn end_session(mut commands: Commands) {

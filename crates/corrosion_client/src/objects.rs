@@ -79,7 +79,6 @@ fn reset(mut commands: Commands, streamer: Option<ResMut<ObjectStreamer>>) {
         s.pending.clear();
     }
     commands.insert_resource(ObjectStreamer::default());
-    commands.insert_resource(RemovedObjects::default());
 }
 
 /// Object LOD for a chunk at `dist` metres.

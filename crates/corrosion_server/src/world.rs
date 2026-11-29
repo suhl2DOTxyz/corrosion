@@ -1,0 +1,189 @@
+//! World clock, resource respawns, dropped items, replication and saving.
+
+use std::collections::HashSet;
+
+use bevy::prelude::*;
+use bevy_renet::RenetServer;
+use corrosion_gameplay::movement::MoveMode;
+use corrosion_network::{Channel, EntityKind, EntityState, NetId, ServerMessage, anim};
+
+use crate::net::{broadcast, send};
+use crate::persistence::{PlayerRecord, SAVE_VERSION, SaveData, write_save};
+use crate::state::*;
+
+/// Players are replicated within this radius.
+const PLAYER_RELEVANCE: f32 = 450.0;
+/// Dropped items are replicated within this radius.
+const ITEM_RELEVANCE: f32 = 90.0;
+
+pub fn tick_world(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut state: ResMut<ServerState>,
+    mut server: ResMut<RenetServer>,
+    dropped: Query<(Entity, &DroppedItem)>,
+) {
+    let dt = time.delta_secs_f64();
+    state.clock += dt;
+    state.tick += 1;
+    let day = state.config.day_length_secs as f64;
+    state.time_of_day = ((state.time_of_day as f64 + dt * 24.0 / day) % 24.0) as f32;
+
+    // Respawn depleted nodes once per second.
+    if state.tick.is_multiple_of(state.config.tick_rate as u64) {
+        let now = state.clock;
+        let restored = state.nodes.respawn_due(now);
+        if !restored.is_empty() {
+            broadcast(&mut server, Channel::Reliable, &ServerMessage::ObjectsRestored(restored));
+        }
+        for (e, d) in &dropped {
+            if d.expires <= now {
+                commands.entity(e).despawn();
+            }
+        }
+    }
+}
+
+/// Sends entity spawn/despawn events and snapshots to each client.
+pub fn replicate(
+    state: Res<ServerState>,
+    mut server: ResMut<RenetServer>,
+    mut viewers: Query<(&ServerPlayer, &Body, &mut SyncState)>,
+    players: Query<(&ServerPlayer, &Body, &PlayerInv, Has<Dead>)>,
+    dropped: Query<&DroppedItem>,
+) {
+    // 15 Hz at the default 30 Hz tick.
+    if !state.tick.is_multiple_of(2) {
+        return;
+    }
+    let now = state.clock;
+    let time_of_day = state.time_of_day;
+    for (viewer, vbody, mut sync) in &mut viewers {
+        let mut relevant: HashSet<NetId> = HashSet::new();
+        let mut states = Vec::new();
+        let mut spawns = Vec::new();
+        for (p, body, inv, dead) in &players {
+            if p.net_id == viewer.net_id || body.position.distance(vbody.position) > PLAYER_RELEVANCE {
+                continue;
+            }
+            relevant.insert(p.net_id);
+            if !sync.replicated.contains(&p.net_id) {
+                spawns.push((p.net_id, EntityKind::Player { name: p.name.clone() }));
+            }
+            let mut flags = 0;
+            if body.crouch > 0.5 {
+                flags |= anim::CROUCH;
+            }
+            if body.sprinting {
+                flags |= anim::SPRINT;
+            }
+            match body.mode {
+                MoveMode::Airborne => flags |= anim::AIRBORNE,
+                MoveMode::Swimming => flags |= anim::SWIMMING,
+                MoveMode::Grounded => {}
+            }
+            if body.swing_until > now {
+                flags |= anim::SWING;
+            }
+            if dead {
+                flags |= anim::DEAD;
+            }
+            let held = inv.inv.hotbar.get(inv.active as usize).map(|s| s.item);
+            states.push(EntityState { id: p.net_id, position: body.position, yaw: body.yaw, pitch: body.pitch, flags, held });
+        }
+        for d in &dropped {
+            if d.position.distance(vbody.position) > ITEM_RELEVANCE {
+                continue;
+            }
+            relevant.insert(d.net_id);
+            if !sync.replicated.contains(&d.net_id) {
+                spawns.push((d.net_id, EntityKind::DroppedItem { item: d.stack.item, count: d.stack.count }));
+            }
+            states.push(EntityState { id: d.net_id, position: d.position, yaw: 0.0, pitch: 0.0, flags: 0, held: None });
+        }
+        let gone: Vec<NetId> = sync.replicated.difference(&relevant).copied().collect();
+        for id in gone {
+            send(&mut server, viewer.client_id, Channel::Reliable, &ServerMessage::EntityDespawned(id));
+        }
+        for (id, kind) in spawns {
+            send(&mut server, viewer.client_id, Channel::Reliable, &ServerMessage::EntitySpawned { id, kind });
+        }
+        sync.replicated = relevant;
+        send(&mut server, viewer.client_id, Channel::Unreliable, &ServerMessage::Snapshot { time: now, time_of_day, entities: states });
+    }
+}
+
+/// Builds the save from the server state and online players.
+pub fn build_save(state: &ServerState, players: &Query<(&ServerPlayer, &Body, &PlayerVitals, &PlayerInv, &PlayerCrafting, Has<Dead>)>) -> SaveData {
+    let mut all = state.offline_players.clone();
+    for (p, body, vitals, inv, crafting, dead) in players.iter() {
+        all.insert(
+            p.identity.clone(),
+            PlayerRecord {
+                name: p.name.clone(),
+                position: body.position,
+                yaw: body.yaw,
+                vitals: vitals.0.clone(),
+                inventory: inv.inv.clone(),
+                active_slot: inv.active,
+                known_recipes: crafting.known.iter().copied().collect(),
+                crafting: crafting.queue.clone(),
+                dead,
+                play_time: p.play_time_before + (state.clock - p.session_start),
+            },
+        );
+    }
+    SaveData {
+        version: SAVE_VERSION,
+        world: state.world_settings(),
+        world_time: state.clock,
+        time_of_day: state.time_of_day,
+        nodes: state.nodes.clone(),
+        players: all,
+    }
+}
+
+pub fn save_now(state: &ServerState, players: &Query<(&ServerPlayer, &Body, &PlayerVitals, &PlayerInv, &PlayerCrafting, Has<Dead>)>) {
+    let started = std::time::Instant::now();
+    let data = build_save(state, players);
+    match write_save(&state.config.save_dir, &data) {
+        Ok(()) => info!(
+            "World saved to {} ({} players, {} depleted nodes) in {:?}",
+            state.config.save_dir.display(),
+            data.players.len(),
+            data.nodes.depleted.len(),
+            started.elapsed()
+        ),
+        Err(e) => error!("SAVE FAILED: {e}"),
+    }
+}
+
+pub fn autosave(
+    mut state: ResMut<ServerState>,
+    players: Query<(&ServerPlayer, &Body, &PlayerVitals, &PlayerInv, &PlayerCrafting, Has<Dead>)>,
+) {
+    let interval = state.config.autosave_secs as f64;
+    if interval > 0.0 && state.clock - state.last_save >= interval {
+        state.last_save = state.clock;
+        save_now(&state, &players);
+    }
+}
+
+/// Saves, disconnects everyone and exits when shutdown is requested.
+pub fn handle_shutdown(
+    signal: Res<ShutdownSignal>,
+    state: Res<ServerState>,
+    players: Query<(&ServerPlayer, &Body, &PlayerVitals, &PlayerInv, &PlayerCrafting, Has<Dead>)>,
+    mut server: ResMut<RenetServer>,
+    mut exit: MessageWriter<AppExit>,
+    mut done: Local<bool>,
+) {
+    if *done || !signal.requested() {
+        return;
+    }
+    *done = true;
+    info!("Shutting down: saving world");
+    broadcast(&mut server, Channel::Reliable, &ServerMessage::Notice("Server is shutting down".into()));
+    save_now(&state, &players);
+    exit.write(AppExit::Success);
+}

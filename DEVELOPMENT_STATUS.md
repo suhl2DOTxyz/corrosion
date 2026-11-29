@@ -1,96 +1,135 @@
 # CORROSION — Development Status
 
-_Last updated: 2026-11-30 (Phase 1 complete)_
+_Last updated: 2026-11-30 (Phases 1–3 complete, networking foundation of Phase 6 in place)_
 
 ## Build status
 
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ 47 tests pass |
-| `cargo clippy --workspace --all-targets` | ✅ clean |
-| Runtime (`--autotest`) | ✅ Intel UHD (RPL-P), Mesa 26.2 Vulkan, Wayland: ~58 FPS avg (vsync-capped), debug build, medium preset |
+| `cargo test --workspace` | ✅ 92 tests pass (incl. a real-UDP client/server integration test) |
+| `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
+| `corrosion --autotest DIR` | ✅ all 14 end-to-end checks pass; ~58 FPS avg (vsync), 5th pct ~30 FPS, Intel UHD, debug build, medium preset |
+| `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
 
 ## Environment used
 
-- CachyOS (Arch), kernel 7.3, Wayland
-- Rust 1.98.1 stable (MSRV 1.97, required by Bevy 0.20)
+- CachyOS (Arch), kernel 7.3, Wayland; Rust 1.98.1 (MSRV 1.97, required by Bevy 0.20)
 - Intel i7-13620H, Intel UHD graphics (Vulkan via Mesa ANV), 16 GB RAM
 
 ## Dependencies
 
 | Crate | Version | Used by |
 |---|---|---|
-| bevy | 0.20.1 (features `3d`, `ui`, `audio`, `wav`) | client |
+| bevy | 0.20.1 (client: `3d`,`ui`,`audio`,`wav`; server: `std`,`multi_threaded`,`bevy_log`) | client, server |
+| bevy_renet / renet / renet_netcode | 6.0.0 / 2.0.1 / 2.0.1 | network, client, server |
+| postcard | 1.2 | wire format |
+| ron | 0.12 | data files, saves |
+| toml | 1 | configuration |
 | glam | 0.33 (must match bevy_math) | logic crates |
-| serde | 1 | all |
-| toml | 1 | client settings |
-| ron | 0.12 | (workspace dep, reserved for data files) |
+| serde | 1 | everything |
+| ctrlc | 3.5 | dedicated server signal handling |
 
-Planned: `bevy_renet 6.0` + `renet 2.0.1` (networking), `postcard 1.2` (wire format).
 Note: `bincode 3.0.0` is a tombstone release; do not use it.
 
 ## Completed
 
 ### Phase 1 — Foundation ✅
-- Cargo workspace: `corrosion_shared`, `corrosion_world`, `corrosion_gameplay`, `corrosion_client`, root binary `corrosion`
-- Bevy app, window from settings (resolution, window mode, vsync), FPS limiter
-- Main menu (Play, Quit), pause menu (Resume, Quit to menu, Quit game)
-- Procedural terrain with chunk streaming and 4 LODs (async meshing, skirts)
-- First-person controller: walk / sprint / crouch / jump / swim, slope limit, step-up, ground snap, coyote time
-- Camera: smoothing for steps, head bob, landing dip, sprint FOV kick
-- Sun + moon, basic day/night cycle, sky/fog colours, sea plane, underwater fog
-- Graphics settings applied at runtime (MSAA/FXAA by preset, cascaded shadows by quality)
-- Settings persistence (`~/.config/corrosion/client.toml`, atomic save)
-- F3 debug overlay, F12 screenshots, `--autotest` automated smoke test
+Workspace, Bevy app, window from settings, procedural chunked terrain (4 LODs),
+first-person controller (walk/sprint/crouch/jump/swim/slopes/steps), camera smoothing,
+lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 
-## Current architecture (short)
+### Phase 2 — Playable world ✅
+- Deterministic objects per chunk (`corrosion_world::objects`): 8 tree kinds, bushes,
+  berry bushes, hemp, boulders, stone/metal/sulfur nodes; biome flora tables.
+- Procedural low-poly model library (4 variants × 3 LODs), per-chunk merged meshes.
+- Collision with objects; ray casts identify hit objects.
+- Server-authoritative gathering, node health and depletion, timed respawn (`assets/data/nodes.ron`).
 
-See `docs/ARCHITECTURE.md`. Key points:
-- World = pure function of `(seed, size)`; deterministic custom simplex noise.
-- Collision = analytic heightfield + primitives; character = vertical cylinder.
-- Client streams chunk meshes from `corrosion_world::terrain::build_terrain_mesh`.
+### Phase 3 — Survival gameplay ✅
+- `corrosion_items`: data-driven items (`assets/data/items.ron`, 53 items) and recipes
+  (`assets/data/recipes.ron`), inventories (stack/split/move/swap/wear rules), crafting
+  queue with refund on cancel. Data is compiled in; servers may override via `data_dir`.
+- `corrosion_gameplay::survival`: health, food, water, stamina, felt temperature (clothing
+  insulation, wetness, night cooling), bleeding, starvation, heal-over-time, fall damage.
+- Client UI: HUD (vitals, hotbar, prompts, node health bar, gain feed, notices, crafting
+  progress), inventory screen (equipment, grid, hotbar, item details, drag & drop,
+  right-click use/equip, shift quick-move, ctrl split, drag-out drop), crafting panel.
+- Procedural item icons (`corrosion_client::icons`), Barlow font (OFL) embedded.
+- Interaction: swing (LMB) with tool cooldowns, E interact (pick up items/plants, drink water),
+  G drop, hotbar keys/wheel. Death screen + respawn with starter kit; items dropped on death.
+- Settings menu (display, graphics, audio, mouse, key rebinding) — all options work.
+
+### Phase 6 groundwork (done early, by design) ✅
+- `corrosion_network`: renet channels, postcard messages, connect-token user data.
+- `corrosion_server`: headless Bevy ECS server, dedicated binary `corrosion-server` and
+  `EmbeddedServer` for single player. Movement validation (speed, rise, terrain, penetration,
+  bounds) with rate-limited corrections, flood protection, per-server identity keys,
+  interest-managed replication (players 450 m, dropped items 90 m) at 15 Hz,
+  autosave + graceful shutdown, versioned crash-safe RON saves with backup and migration hook.
+- Client: connect flow (single player or direct IP), snapshot interpolation of remote players
+  (animated low-poly figures) and dropped items, disconnect handling.
+
+## Current architecture
+
+See `docs/ARCHITECTURE.md`. Crate graph:
+`shared ← world ← items ← gameplay ← network ← server ← client ← corrosion (bin)`.
+Single player = embedded server + loopback UDP, so every feature is multiplayer by construction.
 
 ## Important files
 
 | File | Purpose |
 |---|---|
 | `crates/corrosion_world/src/generator.rs` | Height, climate, biomes, spawn points |
-| `crates/corrosion_world/src/terrain.rs` | Chunk mesh data + LOD + skirts + vertex colours |
-| `crates/corrosion_world/src/collision.rs` | Shapes, character-vs-shape, ray casts |
-| `crates/corrosion_gameplay/src/movement.rs` | Character controller |
-| `crates/corrosion_client/src/lib.rs` | App setup, states, session start |
-| `crates/corrosion_client/src/terrain.rs` | Chunk streaming, terrain material |
-| `crates/corrosion_client/src/environment.rs` | Camera, sun, fog, water, quality settings |
-| `crates/corrosion_client/src/player.rs` | Input, movement, camera |
-| `crates/corrosion_client/src/autotest.rs` | Automated smoke test |
-| `crates/corrosion_world/examples/worldmap.rs` | Renders a top-down map PPM of a seed |
+| `crates/corrosion_world/src/objects.rs` | Object placement, ObjectId, colliders |
+| `crates/corrosion_world/src/store.rs` | ObjectStore cache, WorldCollision + raycast |
+| `crates/corrosion_gameplay/src/{movement,survival,gathering}.rs` | Core rules |
+| `crates/corrosion_items/src/{def,inventory,crafting}.rs` | Item system |
+| `crates/corrosion_network/src/lib.rs` | Protocol |
+| `crates/corrosion_server/src/{net,players,world,persistence}.rs` | Server |
+| `crates/corrosion_server/tests/server_integration.rs` | Real-UDP end-to-end test |
+| `crates/corrosion_client/src/net.rs` | Client connection + movement sending |
+| `crates/corrosion_client/src/game_state.rs` | Client mirror of authoritative state |
+| `crates/corrosion_client/src/{hud,inventory_ui,slots,icons}.rs` | UI |
+| `crates/corrosion_client/src/{terrain,objects,models,environment,remote}.rs` | Rendering |
+| `crates/corrosion_client/src/autotest.rs` | Automated end-to-end smoke test |
+| `assets/data/{items,recipes,nodes}.ron` | Game data |
 
-## Known issues
+## Known issues / limitations
 
-- Ground uses one tiling detail texture; a proper terrain shader (multi-scale,
-  per-biome textures, triplanar cliffs) is planned for Phase 7.
-- Sky is a flat clear colour (no gradient/sky dome yet).
-- Time of day is client-local (will become server-authoritative in Phase 6).
+- No chat input UI yet (server supports chat + admin commands; autotest sends them directly).
+- Ground uses one tiling detail texture; a proper terrain shader is planned (Phase 7).
+- Sky is a flat colour (no gradient/sky dome); no audio yet (Phase 7).
+- Remote players have no name tags or held-item models yet.
+- Server logs printed before the log plugin starts (world load messages) are not shown.
 
-## Next tasks (Phase 2)
+## Next tasks (Phase 4 — Building)
 
-1. `corrosion_world::objects`: deterministic per-chunk placement of trees,
-   bushes, rocks, ore nodes, hemp/cloth plants (biome-dependent density, slope/height rules).
-2. Procedural low-poly meshes for each object kind (vertex coloured), merged per chunk per LOD.
-3. Static collider grid (cylinders/spheres) fed into `CollisionWorld::collect_shapes`.
-4. Resource nodes with health; gathering by ray cast and hit; depletion and respawn timers.
-5. Grass (near-player chunks only).
-6. Server crate skeleton so gathering is authoritative from the start.
+1. `corrosion_gameplay::building`: piece definitions (foundation, floor, wall, doorway,
+   window, roof, stairs, pillar, door, storage box), tiers (twig/wood/stone/metal) with
+   costs and health; socket/grid snapping math; placement validation (terrain, overlap,
+   support); stability propagation; tests.
+2. Server: `ServerState.buildings` (pieces with owner, tier, health), placement/upgrade/
+   demolish/rotate requests, building privilege (tool-cupboard style claim or owner list),
+   doors with open/close + owner/authorised list, storage box containers (External container
+   inventory ops), collision via `ShapeSource`, persistence (save v2 + migration from v1).
+3. Client: building plan placement preview (ghost mesh green/red), rotation (R), piece
+   selection menu (RMB radial or keys), hammer upgrade menu, rendering of pieces (merged per
+   chunk or instanced), door animation, storage box UI (reuse slot widget with External container).
+4. Add recipes for building_plan, hammer, doors, storage box, workbench, campfire, sleeping bag.
+
+Later phases: combat & wildlife AI (5), multiplayer polish/server browser (6), audio/weather/
+terrain shader/chat/settings polish (7), expansion (8).
 
 ## Commands to resume
 
 ```sh
 cd ~/Documents/corrosion
-cargo build                       # debug (deps optimised)
-cargo test --workspace
+cargo build                                  # debug build (deps optimised)
+cargo test --workspace                       # 92 tests incl. UDP integration test
 cargo clippy --workspace --all-targets
-cargo run                         # play
-./target/debug/corrosion --autotest /tmp/at   # automated visual/gameplay check
+cargo run                                    # play
+./target/debug/corrosion --autotest /tmp/at  # end-to-end checks + screenshots, exit code = result
+cargo run -p corrosion_server --bin corrosion-server -- --config config/server.toml
 cargo run -p corrosion_world --release --example worldmap -- 1337 2048 map.ppm
 ```

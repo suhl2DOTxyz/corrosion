@@ -1,0 +1,189 @@
+//! The CORROSION authoritative game server.
+//!
+//! Runs headless on Bevy's ECS (no renderer). It can run as a dedicated
+//! server process (`corrosion-server`) or embedded in the game client on a
+//! background thread for single player; both use the same code and the same
+//! UDP protocol.
+
+pub mod config;
+pub mod net;
+pub mod persistence;
+pub mod players;
+pub mod state;
+pub mod world;
+
+use std::net::{SocketAddr, UdpSocket};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
+use std::time::{Duration, SystemTime};
+
+use bevy::app::ScheduleRunnerPlugin;
+use bevy::prelude::*;
+use bevy_renet::netcode::{NetcodeServerPlugin, NetcodeServerTransport, ServerAuthentication, ServerConfig as NetcodeConfig};
+use bevy_renet::{RenetReceive, RenetSend, RenetServer, RenetServerPlugin};
+use corrosion_items::GameData;
+use corrosion_network::{PROTOCOL_ID, connection_config};
+
+pub use config::ServerConfig;
+use state::*;
+
+/// Server systems (gameplay, replication, persistence).
+pub struct ServerPlugin;
+
+impl Plugin for ServerPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<PendingConnections>()
+            .add_message::<Incoming>()
+            .add_observer(net::on_server_event)
+            .add_systems(PreUpdate, (net::process_connections, net::receive_messages).chain().after(RenetReceive))
+            .add_systems(
+                Update,
+                (
+                    world::tick_world,
+                    players::handle_moves,
+                    players::handle_actions,
+                    players::tick_crafting,
+                    players::tick_vitals,
+                    world::autosave,
+                    world::handle_shutdown,
+                )
+                    .chain(),
+            )
+            .add_systems(PostUpdate, (players::sync_players, world::replicate).chain().before(RenetSend));
+    }
+}
+
+/// Loads (or creates) the world described by `config`.
+pub fn load_state(config: ServerConfig) -> Result<ServerState, String> {
+    let data = GameData::load(config.data_dir.as_deref()).map_err(|e| format!("game data: {e}"))?;
+    let mut state = ServerState::new(config, data);
+    match persistence::read_save(&state.config.save_dir) {
+        Ok(Some(save)) => {
+            if save.world != state.world_settings() {
+                warn!(
+                    "Save was created with seed {} size {}; using the saved world instead of the configured one",
+                    save.world.seed, save.world.size
+                );
+                let mut cfg = state.config.clone();
+                cfg.world_seed = save.world.seed;
+                cfg.world_size = save.world.size;
+                let data = (*state.data).clone();
+                state = ServerState::new(cfg, data);
+            }
+            state.clock = save.world_time;
+            state.last_save = save.world_time;
+            state.time_of_day = save.time_of_day;
+            state.nodes = save.nodes;
+            state.offline_players = save.players;
+            info!(
+                "Loaded world from {} (age {:.0}s, {} known players)",
+                state.config.save_dir.display(),
+                state.clock,
+                state.offline_players.len()
+            );
+        }
+        Ok(None) => info!("Creating new world: seed {} size {}", state.config.world_seed, state.config.world_size),
+        Err(e) => return Err(format!("cannot load save: {e}")),
+    }
+    Ok(state)
+}
+
+/// Builds the server app around an already-bound UDP socket.
+pub fn build_app(state: ServerState, socket: UdpSocket, shutdown: ShutdownSignal, with_logging: bool) -> Result<App, String> {
+    let tick = Duration::from_secs_f64(1.0 / state.config.tick_rate as f64);
+    let public_addr = socket.local_addr().map_err(|e| e.to_string())?;
+    let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_err(|e| e.to_string())?;
+    let netcode = NetcodeConfig {
+        current_time,
+        max_clients: state.config.max_players,
+        protocol_id: PROTOCOL_ID,
+        public_addresses: vec![public_addr],
+        authentication: ServerAuthentication::Unsecure,
+    };
+    let transport = NetcodeServerTransport::new(netcode, socket).map_err(|e| e.to_string())?;
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(tick)));
+    if with_logging {
+        app.add_plugins(bevy::log::LogPlugin { filter: "info,corrosion_server=info".into(), ..default() });
+    }
+    app.add_plugins((RenetServerPlugin, NetcodeServerPlugin))
+        .insert_resource(RenetServer::new(connection_config()))
+        .insert_resource(transport)
+        .insert_resource(state)
+        .insert_resource(shutdown)
+        .add_plugins(ServerPlugin);
+    Ok(app)
+}
+
+/// Runs a dedicated server until shutdown. Blocks the calling thread.
+pub fn run_dedicated(config: ServerConfig, shutdown: ShutdownSignal) -> Result<(), String> {
+    let addr = SocketAddr::new(config.bind_address, config.port);
+    let socket = UdpSocket::bind(addr).map_err(|e| format!("cannot bind {addr}: {e}"))?;
+    let state = load_state(config)?;
+    let mut app = build_app(state, socket, shutdown, true)?;
+    info!("CORROSION server listening on udp://{addr}");
+    app.run();
+    Ok(())
+}
+
+/// A server running on a background thread inside the game client.
+pub struct EmbeddedServer {
+    pub addr: SocketAddr,
+    shutdown: ShutdownSignal,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl EmbeddedServer {
+    /// Loads the world and starts serving on `127.0.0.1` with an OS-assigned port.
+    pub fn start(config: ServerConfig) -> Result<Self, String> {
+        let socket = UdpSocket::bind("127.0.0.1:0").map_err(|e| format!("cannot bind loopback socket: {e}"))?;
+        let addr = socket.local_addr().map_err(|e| e.to_string())?;
+        let state = load_state(config)?;
+        let shutdown = ShutdownSignal(Arc::new(AtomicBool::new(false)));
+        let signal = shutdown.clone();
+        // `App` is not `Send`, so it is built on the server thread itself.
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        let thread = std::thread::Builder::new()
+            .name("corrosion-server".into())
+            .spawn(move || match build_app(state, socket, signal, false) {
+                Ok(mut app) => {
+                    let _ = ready_tx.send(Ok(()));
+                    app.run();
+                }
+                Err(e) => {
+                    let _ = ready_tx.send(Err(e));
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        ready_rx.recv().map_err(|e| e.to_string())??;
+        Ok(Self { addr, shutdown, thread: Some(thread) })
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.thread.as_ref().is_some_and(|t| !t.is_finished())
+    }
+
+    /// Requests a graceful shutdown (save + exit) and waits for it.
+    pub fn stop(&mut self) {
+        self.shutdown.0.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while !t.is_finished() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if t.is_finished() {
+                let _ = t.join();
+            } else {
+                eprintln!("embedded server did not stop within 10 s");
+            }
+        }
+    }
+}
+
+impl Drop for EmbeddedServer {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}

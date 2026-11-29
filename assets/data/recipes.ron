@@ -1,0 +1,30 @@
+// CORROSION crafting recipes.
+//
+// station: Hand (craft anywhere) | Workbench (stand near a workbench)
+// unlock:  Default (known from the start) | Research (must be learned first)
+// time is seconds per batch; `amount` is the number of items per batch.
+[
+    // ------------------------------------------------------------ basic tools
+    (id: "stone_hatchet", output: "stone_hatchet", inputs: [("wood", 200), ("stone", 100)], time: 8.0),
+    (id: "stone_pickaxe", output: "stone_pickaxe", inputs: [("wood", 200), ("stone", 100)], time: 8.0),
+    (id: "torch", output: "torch", inputs: [("wood", 30), ("cloth", 10)], time: 3.0),
+    (id: "bone_knife", output: "bone_knife", inputs: [("bone_fragments", 20)], time: 5.0),
+
+    // ------------------------------------------------------------ components
+    (id: "rope", output: "rope", inputs: [("cloth", 15)], time: 3.0),
+
+    // ------------------------------------------------------------ medical
+    (id: "bandage", output: "bandage", inputs: [("cloth", 4)], time: 2.5),
+    (id: "herbal_salve", output: "herbal_salve", inputs: [("red_berries", 4), ("cloth", 2)], time: 4.0),
+
+    // ------------------------------------------------------------ clothing
+    (id: "burlap_hood", output: "burlap_hood", inputs: [("cloth", 15)], time: 5.0),
+    (id: "burlap_shirt", output: "burlap_shirt", inputs: [("cloth", 30)], time: 6.0),
+    (id: "burlap_trousers", output: "burlap_trousers", inputs: [("cloth", 25)], time: 6.0),
+    (id: "burlap_boots", output: "burlap_boots", inputs: [("cloth", 12)], time: 4.0),
+    (id: "burlap_gloves", output: "burlap_gloves", inputs: [("cloth", 10)], time: 4.0),
+    (id: "hide_vest", output: "hide_vest", inputs: [("leather", 15), ("cloth", 5)], time: 10.0),
+    (id: "hide_trousers", output: "hide_trousers", inputs: [("leather", 12), ("cloth", 5)], time: 10.0),
+    (id: "hide_boots", output: "hide_boots", inputs: [("leather", 8)], time: 8.0),
+    (id: "bone_helmet", output: "bone_helmet", inputs: [("bone_fragments", 40), ("rope", 1), ("cloth", 10)], time: 12.0),
+]

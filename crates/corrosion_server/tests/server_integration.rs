@@ -1,0 +1,267 @@
+//! End-to-end tests: real UDP clients against an embedded server.
+//!
+//! Covers connection/handshake, movement validation, authoritative gathering,
+//! multi-client replication, and persistence across a server restart.
+
+use std::net::{SocketAddr, UdpSocket};
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime};
+
+use bevy_renet::netcode::{ClientAuthentication, NetcodeClientTransport};
+use bevy_renet::renet::RenetClient;
+use corrosion_gameplay::movement::MoveMode;
+use corrosion_items::{ItemRegistry, PlayerInventory};
+use corrosion_network::*;
+use corrosion_server::{EmbeddedServer, ServerConfig};
+use corrosion_shared::Vec3;
+use corrosion_world::objects::{ObjectClass, WorldObject};
+use corrosion_world::store::ObjectStore;
+use corrosion_world::{WorldGen, WorldSettings};
+
+struct TestClient {
+    client: RenetClient,
+    transport: NetcodeClientTransport,
+    last: Instant,
+    seq: u32,
+    pub position: Vec3,
+    pub inventory: Option<PlayerInventory>,
+    pub welcome: Option<Welcome>,
+    pub teleports: u32,
+    pub spawned_players: Vec<String>,
+    pub removed: Vec<corrosion_world::objects::ObjectId>,
+}
+
+impl TestClient {
+    fn connect(addr: SocketAddr, name: &str, identity: [u8; 16]) -> Self {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap();
+        let req = ConnectRequest { protocol_version: PROTOCOL_VERSION, name: name.into(), identity };
+        let auth = ClientAuthentication::Unsecure {
+            protocol_id: PROTOCOL_ID,
+            client_id: u64::from_le_bytes(identity[..8].try_into().unwrap()) ^ now.as_nanos() as u64,
+            server_addr: addr,
+            user_data: Some(req.to_user_data()),
+        };
+        let transport = NetcodeClientTransport::new(now, auth, socket).unwrap();
+        Self {
+            client: RenetClient::new(connection_config()),
+            transport,
+            last: Instant::now(),
+            seq: 0,
+            position: Vec3::ZERO,
+            inventory: None,
+            welcome: None,
+            teleports: 0,
+            spawned_players: Vec::new(),
+            removed: Vec::new(),
+        }
+    }
+
+    /// Pumps the network for `dur`, processing incoming messages.
+    fn pump(&mut self, dur: Duration) {
+        let end = Instant::now() + dur;
+        loop {
+            let now = Instant::now();
+            let dt = now - self.last;
+            self.last = now;
+            self.client.update(dt);
+            self.transport.update(dt, &mut self.client).unwrap();
+            for ch in [Channel::Reliable, Channel::Unreliable, Channel::Bulk] {
+                while let Some(bytes) = self.client.receive_message(ch) {
+                    let msg: ServerMessage = decode(&bytes).expect("server sent valid message");
+                    match msg {
+                        ServerMessage::Welcome(w) => self.welcome = Some(w),
+                        ServerMessage::Teleport { position, .. } => {
+                            self.position = position;
+                            self.teleports += 1;
+                        }
+                        ServerMessage::Inventory(inv) => self.inventory = Some(inv),
+                        ServerMessage::EntitySpawned { kind: EntityKind::Player { name }, .. } => self.spawned_players.push(name),
+                        ServerMessage::ObjectsRemoved(ids) => self.removed.extend(ids),
+                        _ => {}
+                    }
+                }
+            }
+            self.transport.send_packets(&mut self.client).unwrap();
+            if Instant::now() >= end {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn send(&mut self, msg: &ClientMessage) {
+        let ch = if matches!(msg, ClientMessage::Move(_)) { Channel::Unreliable } else { Channel::Reliable };
+        self.client.send_message(ch, encode(msg));
+    }
+
+    fn send_move(&mut self, position: Vec3, yaw: f32) {
+        self.seq += 1;
+        let m = MoveUpdate {
+            seq: self.seq,
+            position,
+            velocity: Vec3::ZERO,
+            yaw,
+            pitch: 0.0,
+            mode: MoveMode::Grounded,
+            crouch: 0.0,
+            sprinting: false,
+            jumped: false,
+        };
+        self.send(&ClientMessage::Move(m));
+        self.position = position;
+    }
+
+    fn wait_for_welcome(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while (self.welcome.is_none() || self.inventory.is_none() || self.teleports == 0) && Instant::now() < deadline {
+            self.pump(Duration::from_millis(20));
+        }
+        assert!(self.welcome.is_some(), "no welcome from server");
+    }
+
+    fn count(&self, reg: &ItemRegistry, item: &str) -> u32 {
+        self.inventory.as_ref().map_or(0, |i| i.count(reg.expect_id(item)))
+    }
+}
+
+fn temp_save(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("corrosion-it-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    d
+}
+
+fn config(save: PathBuf) -> ServerConfig {
+    ServerConfig { save_dir: save, world_seed: 1337, world_size: 2048.0, autosave_secs: 0, ..Default::default() }
+}
+
+/// Finds a tree near `from` and a clear standing point next to it.
+fn find_tree(from: Vec3) -> (WorldObject, Vec3) {
+    let wg = std::sync::Arc::new(WorldGen::new(WorldSettings { seed: 1337, size: 2048.0 }));
+    let store = ObjectStore::new(wg.clone());
+    let mut best: Option<(f32, WorldObject)> = None;
+    store.for_each_in(from - Vec3::splat(150.0), from + Vec3::splat(150.0), |o| {
+        if o.kind.class() == ObjectClass::Tree {
+            let d = o.position.distance(from);
+            if best.is_none_or(|b| d < b.0) {
+                best = Some((d, *o));
+            }
+        }
+    });
+    let tree = best.expect("a tree within 150 m of spawn").1;
+    // Stand 1.4 m from the trunk, on the side facing the spawn.
+    let dir = Vec3::new(from.x - tree.position.x, 0.0, from.z - tree.position.z).normalize();
+    let mut stand = tree.position + dir * 1.4;
+    stand.y = wg.ground_height(stand.x, stand.z);
+    (tree, stand)
+}
+
+/// Walks to `target` with plausible speed; returns false if the server rejected the path.
+fn walk_to(c: &mut TestClient, target: Vec3) -> bool {
+    let wg = WorldGen::new(WorldSettings { seed: 1337, size: 2048.0 });
+    let start_teleports = c.teleports;
+    let mut pos = c.position;
+    let step = 0.15; // 4.5 m/s at ~30 updates per second
+    while pos.distance(Vec3::new(target.x, pos.y, target.z)) > step {
+        let d = Vec3::new(target.x - pos.x, 0.0, target.z - pos.z).normalize() * step;
+        pos += d;
+        pos.y = wg.ground_height(pos.x, pos.z);
+        c.send_move(pos, 0.0);
+        c.pump(Duration::from_millis(33));
+        if c.teleports > start_teleports {
+            return false;
+        }
+    }
+    true
+}
+
+/// An identity whose (deterministic) spawn point is within 350 m of `near`.
+fn identity_spawning_near(near: Vec3) -> [u8; 16] {
+    let wg = WorldGen::new(WorldSettings { seed: 1337, size: 2048.0 });
+    for k in 0..=255u8 {
+        let id = [k, 0x5A, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];
+        let spawn = wg.find_spawn_point(u64::from_le_bytes(id[..8].try_into().unwrap()));
+        if spawn.distance(near) < 350.0 {
+            return id;
+        }
+    }
+    panic!("no identity spawns near {near}");
+}
+
+#[test]
+fn connect_gather_replicate_and_persist() {
+    let reg = ItemRegistry::builtin();
+    let save = temp_save("main");
+    let mut server = EmbeddedServer::start(config(save.clone())).expect("server starts");
+
+    // --- Connect and receive initial state.
+    let id_a = [0xA1; 16];
+    let mut a = TestClient::connect(server.addr, "Alpha", id_a);
+    a.wait_for_welcome();
+    let w = a.welcome.clone().unwrap();
+    assert_eq!(w.world, WorldSettings { seed: 1337, size: 2048.0 });
+    assert_eq!(a.count(&reg, "hand_rock"), 1, "starter kit contains a hand rock");
+    let spawn = a.position;
+    assert!(spawn.y > 0.0, "spawned above water at {spawn}");
+
+    // --- Cheating: a 50 m jump in one update is rejected with a teleport back.
+    let teleports = a.teleports;
+    a.send_move(spawn + Vec3::new(50.0, 0.0, 0.0), 0.0);
+    a.pump(Duration::from_millis(300));
+    assert!(a.teleports > teleports, "speed hack was not corrected");
+    assert!(a.position.distance(spawn) < 1.0, "server should teleport back to spawn, got {}", a.position);
+
+    // --- Walk to a tree and chop it with the hand rock (server-side ray cast).
+    let (tree, stand) = find_tree(spawn);
+    assert!(walk_to(&mut a, stand), "walking to the tree was rejected near {}", a.position);
+    let eye = a.position + Vec3::Y * 1.65;
+    let aim = (tree.position + Vec3::Y * 1.2 - eye).normalize();
+    let wood_before = a.count(&reg, "wood");
+    for _ in 0..4 {
+        a.send(&ClientMessage::Primary { origin: eye, dir: aim });
+        a.pump(Duration::from_millis(950));
+    }
+    let wood_after = a.count(&reg, "wood");
+    assert!(wood_after > wood_before, "no wood gathered ({wood_before} -> {wood_after})");
+
+    // --- Swinging faster than the tool allows yields nothing extra.
+    let before_spam = a.count(&reg, "wood");
+    for _ in 0..10 {
+        a.send(&ClientMessage::Primary { origin: eye, dir: aim });
+    }
+    a.pump(Duration::from_millis(200));
+    let gained = a.count(&reg, "wood") - before_spam;
+    let per_hit = (wood_after - wood_before) / 4 + 2;
+    assert!(gained <= per_hit, "swing spam yielded {gained} wood (one hit is ~{per_hit})");
+
+    // --- A second client (chosen to spawn near Alpha) sees the first one and vice versa.
+    let mut b = TestClient::connect(server.addr, "Bravo", identity_spawning_near(a.position));
+    b.wait_for_welcome();
+    assert!(b.position.distance(a.position) < 400.0);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && !(a.spawned_players.contains(&"Bravo".to_string()) && b.spawned_players.contains(&"Alpha".to_string())) {
+        a.pump(Duration::from_millis(20));
+        b.pump(Duration::from_millis(20));
+    }
+    assert!(a.spawned_players.contains(&"Bravo".to_string()), "Alpha did not see Bravo");
+    assert!(b.spawned_players.contains(&"Alpha".to_string()), "Bravo did not see Alpha");
+
+    // --- Persistence: disconnect, restart the server, reconnect with the same identity.
+    let wood_saved = a.count(&reg, "wood");
+    let pos_saved = a.position;
+    a.transport.disconnect();
+    b.transport.disconnect();
+    drop(a);
+    drop(b);
+    std::thread::sleep(Duration::from_millis(300));
+    server.stop();
+    assert!(save.join("world.ron").exists(), "no save written on shutdown");
+
+    let server2 = EmbeddedServer::start(config(save.clone())).expect("server restarts");
+    let mut a2 = TestClient::connect(server2.addr, "Alpha", id_a);
+    a2.wait_for_welcome();
+    assert_eq!(a2.count(&reg, "wood"), wood_saved, "inventory lost across restart");
+    assert!(a2.position.distance(pos_saved) < 1.0, "position lost: {} vs {}", a2.position, pos_saved);
+    drop(server2);
+    let _ = std::fs::remove_dir_all(&save);
+}

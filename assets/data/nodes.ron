@@ -1,0 +1,25 @@
+// Resource node definitions: what each natural object yields when gathered.
+//
+// gather:  Hit(Wood) / Hit(Stone)  — damaged with tools; yield is proportional to damage dealt
+//          Pickup                   — collected instantly with the interact key
+// health:  hit points at scale 1.0 (scaled by object size)
+// yields:  total items at scale 1.0, handed out as the node is damaged
+// respawn: seconds until a depleted node grows back
+[
+    (kind: PineTree,   gather: Hit(Wood),  health: 120.0, yields: [("wood", 300)], respawn: 1200.0),
+    (kind: OakTree,    gather: Hit(Wood),  health: 160.0, yields: [("wood", 400)], respawn: 1500.0),
+    (kind: BirchTree,  gather: Hit(Wood),  health: 100.0, yields: [("wood", 250)], respawn: 1200.0),
+    (kind: DeadTree,   gather: Hit(Wood),  health: 70.0,  yields: [("wood", 160)], respawn: 1500.0),
+    (kind: SnowPine,   gather: Hit(Wood),  health: 120.0, yields: [("wood", 300)], respawn: 1500.0),
+    (kind: SwampTree,  gather: Hit(Wood),  health: 150.0, yields: [("wood", 350)], respawn: 1500.0),
+    (kind: Cactus,     gather: Hit(Wood),  health: 40.0,  yields: [("wood", 40), ("red_berries", 1)], respawn: 900.0),
+    (kind: PalmTree,   gather: Hit(Wood),  health: 90.0,  yields: [("wood", 200)], respawn: 1200.0),
+    (kind: Bush,       gather: Hit(Wood),  health: 20.0,  yields: [("wood", 30)], respawn: 600.0),
+    (kind: DryShrub,   gather: Hit(Wood),  health: 12.0,  yields: [("wood", 15)], respawn: 600.0),
+    (kind: BerryBush,  gather: Pickup,     health: 1.0,   yields: [("red_berries", 5)], respawn: 600.0),
+    (kind: Hemp,       gather: Pickup,     health: 1.0,   yields: [("cloth", 10)], respawn: 600.0),
+    (kind: Boulder,    gather: Hit(Stone), health: 500.0, yields: [("stone", 1000), ("metal_ore", 100)], respawn: 2400.0),
+    (kind: StoneNode,  gather: Hit(Stone), health: 200.0, yields: [("stone", 600), ("metal_ore", 20)], respawn: 1800.0),
+    (kind: MetalNode,  gather: Hit(Stone), health: 220.0, yields: [("metal_ore", 300), ("stone", 150)], respawn: 1800.0),
+    (kind: SulfurNode, gather: Hit(Stone), health: 220.0, yields: [("sulfur_ore", 300), ("stone", 100)], respawn: 1800.0),
+]

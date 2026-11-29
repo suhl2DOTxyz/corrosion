@@ -1,0 +1,19 @@
+[package]
+name = "corrosion_network"
+description = "CORROSION network protocol: messages, channels and encoding"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+corrosion_shared.workspace = true
+corrosion_world.workspace = true
+corrosion_items.workspace = true
+corrosion_gameplay.workspace = true
+serde.workspace = true
+postcard.workspace = true
+renet.workspace = true
+
+[lints]
+workspace = true

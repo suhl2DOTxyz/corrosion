@@ -1,0 +1,292 @@
+//! Entities replicated from the server (other players, dropped items),
+//! rendered with snapshot interpolation.
+
+use std::collections::{HashMap, VecDeque};
+
+use bevy::prelude::*;
+use corrosion_items::ItemId;
+use corrosion_network::{EntityKind, EntityState, NetId, ServerMessage, anim};
+use corrosion_shared::rng::Pcg32;
+
+use crate::models::MeshBuilder;
+use crate::net::{Data, NetMessage, Session};
+use crate::objects::{ObjectMaterial, to_mesh};
+use crate::AppState;
+
+/// Render remote entities this far behind the newest snapshot.
+const INTERPOLATION_DELAY: f64 = 0.1;
+
+pub struct RemotePlugin;
+
+impl Plugin for RemotePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<RemoteMap>()
+            .init_resource::<ServerTime>()
+            .add_systems(Startup, build_meshes)
+            .add_systems(OnEnter(AppState::Connecting), reset)
+            .add_systems(Update, (handle_messages, interpolate, animate_players).chain().run_if(resource_exists::<Session>));
+    }
+}
+
+#[derive(Resource, Default)]
+pub struct RemoteMap(pub HashMap<NetId, Entity>);
+
+/// Offset between local and server clocks.
+#[derive(Resource, Default)]
+pub struct ServerTime {
+    offset: Option<f64>,
+}
+
+#[derive(Component)]
+pub struct RemoteEntity {
+    pub id: NetId,
+    pub position: Vec3,
+    pub yaw: f32,
+    pub flags: u8,
+    pub held: Option<ItemId>,
+    samples: VecDeque<(f64, EntityState)>,
+    pub speed: f32,
+}
+
+#[derive(Component)]
+pub struct RemotePlayerView {
+    pub name: String,
+    walk_phase: f32,
+    swing: f32,
+}
+
+#[derive(Component)]
+pub struct DroppedItemView {
+    pub item: ItemId,
+    pub count: u16,
+}
+
+#[derive(Component, Clone, Copy)]
+enum Limb {
+    LeftLeg,
+    RightLeg,
+    LeftArm,
+    RightArm,
+}
+
+#[derive(Resource)]
+struct HumanMeshes {
+    torso: Handle<Mesh>,
+    head: Handle<Mesh>,
+    leg: Handle<Mesh>,
+    arm: Handle<Mesh>,
+    bag: Handle<Mesh>,
+}
+
+fn cuboid(m: &mut MeshBuilder, min: Vec3, max: Vec3, color: [f32; 3]) {
+    let (a, b) = (min, max);
+    let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+    // +Y, -Y, +X, -X, +Z, -Z faces (counter-clockwise from outside).
+    m.quad(p(a.x, b.y, a.z), p(a.x, b.y, b.z), p(b.x, b.y, b.z), p(b.x, b.y, a.z), color);
+    m.quad(p(a.x, a.y, a.z), p(b.x, a.y, a.z), p(b.x, a.y, b.z), p(a.x, a.y, b.z), color);
+    m.quad(p(b.x, a.y, a.z), p(b.x, b.y, a.z), p(b.x, b.y, b.z), p(b.x, a.y, b.z), color);
+    m.quad(p(a.x, a.y, a.z), p(a.x, a.y, b.z), p(a.x, b.y, b.z), p(a.x, b.y, a.z), color);
+    m.quad(p(a.x, a.y, b.z), p(b.x, a.y, b.z), p(b.x, b.y, b.z), p(a.x, b.y, b.z), color);
+    m.quad(p(a.x, a.y, a.z), p(a.x, b.y, a.z), p(b.x, b.y, a.z), p(b.x, a.y, a.z), color);
+}
+
+fn build_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
+    let shirt = [0.36, 0.33, 0.27];
+    let trousers = [0.2, 0.2, 0.22];
+    let skin = [0.72, 0.55, 0.43];
+    let mut torso = MeshBuilder::default();
+    cuboid(&mut torso, Vec3::new(-0.24, 0.9, -0.13), Vec3::new(0.24, 1.52, 0.13), shirt);
+    let mut head = MeshBuilder::default();
+    let mut rng = Pcg32::new(7);
+    head.blob(Vec3::new(0.0, 1.7, 0.0), Vec3::new(0.15, 0.17, 0.16), true, 0.05, skin, &mut rng, |_, _| None);
+    let mut leg = MeshBuilder::default();
+    cuboid(&mut leg, Vec3::new(-0.09, -0.88, -0.1), Vec3::new(0.09, 0.0, 0.1), trousers);
+    let mut arm = MeshBuilder::default();
+    cuboid(&mut arm, Vec3::new(-0.07, -0.66, -0.07), Vec3::new(0.07, 0.0, 0.07), shirt);
+    let mut bag = MeshBuilder::default();
+    cuboid(&mut bag, Vec3::new(-0.18, 0.0, -0.14), Vec3::new(0.18, 0.24, 0.14), [0.5, 0.42, 0.3]);
+    cuboid(&mut bag, Vec3::new(-0.05, 0.24, -0.05), Vec3::new(0.05, 0.31, 0.05), [0.4, 0.33, 0.24]);
+    commands.insert_resource(HumanMeshes {
+        torso: meshes.add(to_mesh(torso)),
+        head: meshes.add(to_mesh(head)),
+        leg: meshes.add(to_mesh(leg)),
+        arm: meshes.add(to_mesh(arm)),
+        bag: meshes.add(to_mesh(bag)),
+    });
+}
+
+fn reset(mut map: ResMut<RemoteMap>, mut time: ResMut<ServerTime>) {
+    map.0.clear();
+    time.offset = None;
+}
+
+fn handle_messages(
+    mut commands: Commands,
+    mut messages: MessageReader<NetMessage>,
+    mut map: ResMut<RemoteMap>,
+    mut server_time: ResMut<ServerTime>,
+    time: Res<Time>,
+    meshes: Option<Res<HumanMeshes>>,
+    material: Option<Res<ObjectMaterial>>,
+    data: Res<Data>,
+    mut std_materials: ResMut<Assets<StandardMaterial>>,
+    mut remotes: Query<&mut RemoteEntity>,
+) {
+    let (Some(meshes), Some(material)) = (meshes, material) else { return };
+    let now = time.elapsed_secs_f64();
+    for NetMessage(m) in messages.read() {
+        match m {
+            ServerMessage::EntitySpawned { id, kind } => {
+                if let Some(old) = map.0.remove(id) {
+                    commands.entity(old).try_despawn();
+                }
+                let remote = RemoteEntity { id: *id, position: Vec3::ZERO, yaw: 0.0, flags: 0, held: None, samples: VecDeque::new(), speed: 0.0 };
+                let entity = match kind {
+                    EntityKind::Player { name } => commands
+                        .spawn((
+                            remote,
+                            RemotePlayerView { name: name.clone(), walk_phase: 0.0, swing: 1.0 },
+                            Transform::default(),
+                            Visibility::Hidden,
+                            DespawnOnExit(AppState::InGame),
+                            Name::new(format!("Player {name}")),
+                        ))
+                        .with_children(|p| {
+                            let mat = MeshMaterial3d(material.0.clone());
+                            p.spawn((Mesh3d(meshes.torso.clone()), mat.clone()));
+                            p.spawn((Mesh3d(meshes.head.clone()), mat.clone()));
+                            for (limb, x, y, mesh) in [
+                                (Limb::LeftLeg, -0.11, 0.9, &meshes.leg),
+                                (Limb::RightLeg, 0.11, 0.9, &meshes.leg),
+                                (Limb::LeftArm, -0.32, 1.5, &meshes.arm),
+                                (Limb::RightArm, 0.32, 1.5, &meshes.arm),
+                            ] {
+                                p.spawn((Mesh3d(mesh.clone()), mat.clone(), Transform::from_xyz(x, y, 0.0), limb));
+                            }
+                        })
+                        .id(),
+                    EntityKind::DroppedItem { item, count } => {
+                        let (r, g, b) = data.0.items.try_get(*item).map_or((0.6, 0.5, 0.3), |d| d.icon.primary);
+                        let mat = std_materials.add(StandardMaterial { base_color: Color::srgb(r, g, b), perceptual_roughness: 0.8, ..default() });
+                        commands
+                            .spawn((
+                                remote,
+                                DroppedItemView { item: *item, count: *count },
+                                Mesh3d(meshes.bag.clone()),
+                                MeshMaterial3d(mat),
+                                Transform::default(),
+                                Visibility::Hidden,
+                                DespawnOnExit(AppState::InGame),
+                                Name::new("Dropped item"),
+                            ))
+                            .id()
+                    }
+                };
+                map.0.insert(*id, entity);
+            }
+            ServerMessage::EntityDespawned(id) => {
+                if let Some(e) = map.0.remove(id) {
+                    commands.entity(e).try_despawn();
+                }
+            }
+            ServerMessage::Snapshot { time: t, entities, .. } => {
+                // Track the clock offset (smoothed, but snap on large errors).
+                let offset = now - t;
+                server_time.offset = Some(match server_time.offset {
+                    Some(o) if (o - offset).abs() < 0.5 => o + (offset - o) * 0.05,
+                    _ => offset,
+                });
+                for s in entities {
+                    if let Some(&e) = map.0.get(&s.id)
+                        && let Ok(mut r) = remotes.get_mut(e)
+                    {
+                        if r.samples.back().is_none_or(|b| b.0 < *t) {
+                            r.samples.push_back((*t, *s));
+                        }
+                        while r.samples.len() > 30 {
+                            r.samples.pop_front();
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn lerp_angle(a: f32, b: f32, t: f32) -> f32 {
+    a + corrosion_shared::math::wrap_angle(b - a) * t
+}
+
+fn interpolate(time: Res<Time>, server_time: Res<ServerTime>, mut q: Query<(&mut RemoteEntity, &mut Transform, &mut Visibility)>) {
+    let Some(offset) = server_time.offset else { return };
+    let render_t = time.elapsed_secs_f64() - offset - INTERPOLATION_DELAY;
+    for (mut r, mut tf, mut vis) in &mut q {
+        if r.samples.is_empty() {
+            continue;
+        }
+        // Drop samples that are entirely in the past (keep one before render time).
+        while r.samples.len() > 2 && r.samples[1].0 <= render_t {
+            r.samples.pop_front();
+        }
+        let (t0, s0) = r.samples[0];
+        let (pos, yaw, sample) = if let Some(&(t1, s1)) = r.samples.get(1) {
+            let k = (((render_t - t0) / (t1 - t0).max(1e-6)) as f32).clamp(0.0, 1.0);
+            (s0.position.lerp(s1.position, k), lerp_angle(s0.yaw, s1.yaw, k), if k < 0.5 { s0 } else { s1 })
+        } else {
+            (s0.position, s0.yaw, s0)
+        };
+        let dt = time.delta_secs().max(1e-4);
+        let moved = Vec3::new(pos.x - r.position.x, 0.0, pos.z - r.position.z).length();
+        r.speed = r.speed + (moved / dt - r.speed) * (dt * 10.0).min(1.0);
+        r.position = pos;
+        r.yaw = yaw;
+        r.flags = sample.flags;
+        r.held = sample.held;
+        *tf = Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(yaw));
+        *vis = Visibility::Inherited;
+    }
+}
+
+fn animate_players(
+    time: Res<Time>,
+    mut players: Query<(&RemoteEntity, &mut RemotePlayerView, &Children, &mut Transform), Without<Limb>>,
+    mut limbs: Query<(&Limb, &mut Transform)>,
+    mut items: Query<(&mut Transform, &DroppedItemView), (Without<Limb>, Without<RemotePlayerView>)>,
+) {
+    let dt = time.delta_secs();
+    for (r, mut view, children, mut tf) in &mut players {
+        let crouch = r.flags & anim::CROUCH != 0;
+        let dead = r.flags & anim::DEAD != 0;
+        view.walk_phase += dt * r.speed.min(8.0) * 2.2;
+        if r.flags & anim::SWING != 0 && view.swing >= 1.0 {
+            view.swing = 0.0;
+        }
+        view.swing = (view.swing + dt * 3.0).min(1.0);
+        let stride = (r.speed / 5.0).min(1.0) * 0.7;
+        let leg = view.walk_phase.sin() * stride;
+        let swing_arm = if view.swing < 1.0 { -(view.swing * std::f32::consts::PI).sin() * 1.8 } else { 0.0 };
+        if crouch {
+            tf.translation.y -= 0.35;
+        }
+        if dead {
+            tf.rotation *= Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+            tf.translation.y += 0.2;
+        }
+        for &child in children {
+            if let Ok((limb, mut lt)) = limbs.get_mut(child) {
+                let angle = match limb {
+                    Limb::LeftLeg => leg,
+                    Limb::RightLeg => -leg,
+                    Limb::LeftArm => -leg * 0.8,
+                    Limb::RightArm => leg * 0.8 + swing_arm,
+                };
+                lt.rotation = Quat::from_rotation_x(angle);
+            }
+        }
+    }
+    let t = time.elapsed_secs();
+    for (mut tf, _) in &mut items {
+        tf.rotation = Quat::from_rotation_y(t * 0.8);
+    }
+}
