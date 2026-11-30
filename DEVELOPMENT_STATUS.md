@@ -188,6 +188,20 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   one sample per terrain layer and no normal maps. Debug autotest 45.8 → 49.2 FPS avg.
 - Settings: "Share over EOS" toggle next to "Friends can join".
 
+### Phase 8 — Server browser ✅
+- `corrosion_network::query`: info query on UDP game port + 1 (padded 96-byte requests,
+  < 3x amplification, 200 answers/s cap); `ServerInfo` (name, motd, players, max, version,
+  protocol, world size, EOS join code). Dedicated and hosted servers answer on all
+  interfaces; private single player only on loopback.
+- Client `browser.rs`: LAN broadcast + direct queries to recently played servers (saved in
+  `~/.config/corrosion/servers.toml` after a successful join, resolved off the main thread);
+  rows with players, ping, "recent" / "other version"; one click connects.
+  `corrosion --servers` opens the list. `CORROSION_MENU_SHOT=file.png` takes an in-engine
+  screenshot of the menu for testing.
+- Verified: integration test (live player count over the query), real dedicated server listed
+  in the client (in-engine screenshot), unicast query from Python. Broadcast discovery could
+  not be verified on this machine because ufw drops inbound LAN UDP (documented fix).
+
 ### Epic Online Services join codes ✅ (awaiting credentials)
 - `crates/corrosion_eos`: SDK loaded at runtime (libloading; nothing proprietary linked),
   hand-written FFI with layouts verified against the real headers, one service thread doing

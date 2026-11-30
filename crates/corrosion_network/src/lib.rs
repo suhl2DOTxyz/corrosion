@@ -190,6 +190,8 @@ pub struct EntityState {
     pub held: Option<ItemId>,
 }
 
+pub mod query;
+
 pub mod anim {
     pub const CROUCH: u8 = 1;
     pub const SPRINT: u8 = 2;

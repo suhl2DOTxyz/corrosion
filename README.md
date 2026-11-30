@@ -145,6 +145,17 @@ Open **Settings → Single player → Friends can join** and set it to **On**, t
 press **Play**. Your world now listens on UDP port 28015. Friends use **Connect
 to server** and enter your address. Admin commands are disabled while hosting.
 
+**Connect to server** also lists servers on your network and the servers you
+played on recently, with player counts and ping (`corrosion --servers` opens it
+directly). Servers answer browser queries on UDP *game port + 1* (28016).
+
+If your PC runs a firewall such as **ufw** (CachyOS enables it), allow the game
+and query ports or LAN friends cannot see or join you:
+
+```bash
+sudo ufw allow 28015:28016/udp
+```
+
 They can reach you in one of these ways:
 
 * **Same network (LAN):** your local IP, e.g. `192.168.1.20:28015`.

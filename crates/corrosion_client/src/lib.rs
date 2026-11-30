@@ -8,6 +8,7 @@
 
 pub mod audio;
 pub mod autotest;
+pub mod browser;
 pub mod building_tool;
 pub mod chat;
 pub mod container_ui;
@@ -121,10 +122,8 @@ pub fn run() {
             viewmodel::ViewModelPlugin,
             grass::GrassPlugin,
             audio::AudioPlugin,
-            weather::WeatherPlugin,
-            sky::SkyPlugin,
-            water::WaterPlugin,
         ))
+        .add_plugins((weather::WeatherPlugin, sky::SkyPlugin, water::WaterPlugin, browser::BrowserPlugin))
         .add_systems(OnEnter(AppState::InGame), spawn_local_player)
         .init_resource::<QuitAfterMenu>()
         .add_systems(OnEnter(AppState::MainMenu), (end_session, quit_if_requested).chain().after(net::NetPlugin::end_connection_set()))

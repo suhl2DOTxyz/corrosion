@@ -611,3 +611,22 @@ fn join_through_a_fragmenting_relay_like_the_eos_bridge() {
     drop(server);
     let _ = std::fs::remove_dir_all(save);
 }
+
+/// The server browser asks servers for their info on `port + 1`.
+#[test]
+fn server_answers_browser_queries_with_live_player_counts() {
+    use corrosion_network::query::query_blocking;
+    let save = temp_save("query");
+    let server = EmbeddedServer::start(ServerConfig { name: "Query Test".into(), max_players: 12, ..config(save.clone()) }).expect("server starts");
+    let (info, ping) = query_blocking(server.addr, Duration::from_secs(3)).expect("server answers queries");
+    assert_eq!(info.name, "Query Test");
+    assert_eq!((info.players, info.max_players), (0, 12));
+    assert!(info.compatible());
+    assert!(ping < Duration::from_secs(1));
+    let mut c = TestClient::connect(server.addr, "Browser", [0xB0; 16]);
+    c.wait_for_welcome();
+    let (info, _) = query_blocking(server.addr, Duration::from_secs(3)).expect("still answering");
+    assert_eq!(info.players, 1, "player count is live");
+    drop(server);
+    let _ = std::fs::remove_dir_all(save);
+}

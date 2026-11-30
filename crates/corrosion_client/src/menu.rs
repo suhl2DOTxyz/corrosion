@@ -42,7 +42,7 @@ pub fn decode_icon() -> Result<Image, String> {
 pub struct MenuCamera;
 
 #[derive(Resource)]
-struct LastServerAddress(String);
+pub(crate) struct LastServerAddress(String);
 
 impl Default for LastServerAddress {
     fn default() -> Self {
@@ -54,10 +54,10 @@ impl Default for LastServerAddress {
 struct ConnectPanel;
 
 #[derive(Component)]
-struct AddressInput;
+pub(crate) struct AddressInput;
 
 #[derive(Component)]
-struct NameInput;
+pub(crate) struct NameInput;
 
 fn text_input(value: &str, width: f32) -> impl Bundle {
     (
@@ -146,7 +146,14 @@ fn spawn_main_menu(
             // Direct-connect panel (hidden until "Connect to server" is pressed).
             root.spawn((
                 ConnectPanel,
-                Node { display: Display::None, flex_direction: FlexDirection::Column, padding: UiRect::all(px(24)), border: UiRect::all(px(1)), ..default() },
+                Node {
+                    // `corrosion --servers` opens straight into the server list.
+                    display: if std::env::args().any(|a| a == "--servers") { Display::Flex } else { Display::None },
+                    flex_direction: FlexDirection::Column,
+                    padding: UiRect::all(px(24)),
+                    border: UiRect::all(px(1)),
+                    ..default()
+                },
                 BackgroundColor(theme::PANEL),
                 BorderColor::all(theme::PANEL_BORDER),
             ))
@@ -167,6 +174,14 @@ fn spawn_main_menu(
                             start_remote(&mut commands, &addr, &name, &mut settings, &mut last, &mut next);
                         },
                     );
+                    p.spawn((text("SERVERS ON YOUR NETWORK AND RECENT", 14.0, theme::TEXT_DIM), Node { margin: UiRect::top(px(18)), ..default() }));
+                    p.spawn((
+                        crate::browser::BrowserList,
+                        Node { flex_direction: FlexDirection::Column, row_gap: px(4), margin: UiRect::top(px(6)), min_height: px(40), ..default() },
+                    ))
+                    .with_children(|l| {
+                        l.spawn(text("Searching…", 14.0, theme::TEXT_DIM));
+                    });
                 });
         });
     commands.spawn((
@@ -186,6 +201,18 @@ fn start_remote(
 ) {
     let Ok(a) = addr.single() else { return };
     let address = a.value().to_string().trim().to_string();
+    connect_to(commands, address, name, settings, last, next);
+}
+
+/// Saves the typed player name and connects to `address` (also used by the server list).
+pub(crate) fn connect_to(
+    commands: &mut Commands,
+    address: String,
+    name: &Query<&EditableText, (With<NameInput>, Without<AddressInput>)>,
+    settings: &mut ClientSettings,
+    last: &mut LastServerAddress,
+    next: &mut NextState<AppState>,
+) {
     if address.is_empty() {
         return;
     }

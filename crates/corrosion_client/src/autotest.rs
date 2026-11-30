@@ -34,6 +34,9 @@ pub struct AutotestPlugin;
 impl Plugin for AutotestPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, f12_screenshot);
+        if std::env::var_os("CORROSION_MENU_SHOT").is_some() {
+            app.add_systems(Update, menu_shot.run_if(in_state(AppState::MainMenu)));
+        }
         if let Some(out_dir) = autotest_dir() {
             app.insert_resource(Autotest { out_dir, ..default() })
                 .add_systems(Startup, |mut commands: Commands| {
@@ -713,5 +716,20 @@ fn drive(
     if at.total > 300.0 {
         error!("AUTOTEST timed out at step {}", at.step);
         exit.write(AppExit::error());
+    }
+}
+
+/// `CORROSION_MENU_SHOT=file.png`: screenshots the main menu after 10 s (the
+/// game's own frame, not the desktop) and quits. Used to check menu screens.
+fn menu_shot(time: Res<Time>, mut commands: Commands, mut t: Local<f32>, mut exit: MessageWriter<AppExit>) {
+    let before = *t;
+    *t += time.delta_secs();
+    if before < 10.0 && *t >= 10.0
+        && let Some(path) = std::env::var_os("CORROSION_MENU_SHOT")
+    {
+        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(std::path::PathBuf::from(path)));
+    }
+    if *t > 12.0 {
+        exit.write(AppExit::Success);
     }
 }

@@ -11,6 +11,7 @@ pub mod config;
 pub mod net;
 pub mod persistence;
 pub mod players;
+pub mod query;
 pub mod state;
 pub mod structures;
 pub mod world;
@@ -58,7 +59,8 @@ impl Plugin for ServerPlugin {
                 )
                     .chain(),
             )
-            .add_systems(PostUpdate, (players::sync_players, world::replicate).chain().before(RenetSend));
+            .add_systems(PostUpdate, (players::sync_players, world::replicate).chain().before(RenetSend))
+            .add_systems(Update, query::answer_queries);
     }
 }
 
@@ -112,7 +114,7 @@ pub fn load_state(config: ServerConfig) -> Result<ServerState, String> {
 }
 
 /// Builds the server app around an already-bound UDP socket.
-pub fn build_app(state: ServerState, socket: UdpSocket, shutdown: ShutdownSignal, with_logging: bool) -> Result<App, String> {
+pub fn build_app(state: ServerState, socket: UdpSocket, query: Option<UdpSocket>, shutdown: ShutdownSignal, with_logging: bool) -> Result<App, String> {
     let tick = Duration::from_secs_f64(1.0 / state.config.tick_rate as f64);
     let public_addr = socket.local_addr().map_err(|e| e.to_string())?;
     let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_err(|e| e.to_string())?;
@@ -136,6 +138,9 @@ pub fn build_app(state: ServerState, socket: UdpSocket, shutdown: ShutdownSignal
         .insert_resource(state)
         .insert_resource(shutdown)
         .add_plugins(ServerPlugin);
+    if let Some(q) = query {
+        app.insert_resource(query::QuerySocket::new(q));
+    }
     Ok(app)
 }
 
@@ -143,8 +148,9 @@ pub fn build_app(state: ServerState, socket: UdpSocket, shutdown: ShutdownSignal
 pub fn run_dedicated(config: ServerConfig, shutdown: ShutdownSignal) -> Result<(), String> {
     let addr = SocketAddr::new(config.bind_address, config.port);
     let socket = UdpSocket::bind(addr).map_err(|e| format!("cannot bind {addr}: {e}"))?;
+    let query = query::QuerySocket::bind(config.bind_address, config.port);
     let state = load_state(config)?;
-    let mut app = build_app(state, socket, shutdown, true)?;
+    let mut app = build_app(state, socket, query, shutdown, true)?;
     info!("CORROSION server listening on udp://{addr}");
     app.run();
     Ok(())
@@ -162,7 +168,10 @@ impl EmbeddedServer {
     /// (private single player).
     pub fn start(config: ServerConfig) -> Result<Self, String> {
         let socket = UdpSocket::bind("127.0.0.1:0").map_err(|e| format!("cannot bind loopback socket: {e}"))?;
-        Self::start_on(config, socket)
+        // Queries stay on loopback too: a private world is not listed on the LAN.
+        let port = socket.local_addr().map_err(|e| e.to_string())?.port();
+        let query = UdpSocket::bind(("127.0.0.1", port.wrapping_add(1))).and_then(|s| s.set_nonblocking(true).map(|()| s)).ok();
+        Self::start_on(config, socket, query)
     }
 
     /// Hosts the world on all interfaces at `config.port`, so friends can join
@@ -171,12 +180,13 @@ impl EmbeddedServer {
     pub fn start_hosted(config: ServerConfig) -> Result<Self, String> {
         let port = config.port;
         let socket = UdpSocket::bind(("0.0.0.0", port)).map_err(|e| format!("cannot listen on UDP port {port}: {e}"))?;
-        let mut s = Self::start_on(config, socket)?;
+        let query = query::QuerySocket::bind(std::net::IpAddr::from([0, 0, 0, 0]), port);
+        let mut s = Self::start_on(config, socket, query)?;
         s.addr = SocketAddr::from(([127, 0, 0, 1], port));
         Ok(s)
     }
 
-    fn start_on(config: ServerConfig, socket: UdpSocket) -> Result<Self, String> {
+    fn start_on(config: ServerConfig, socket: UdpSocket, query: Option<UdpSocket>) -> Result<Self, String> {
         let addr = socket.local_addr().map_err(|e| e.to_string())?;
         let state = load_state(config)?;
         let shutdown = ShutdownSignal(Arc::new(AtomicBool::new(false)));
@@ -185,7 +195,7 @@ impl EmbeddedServer {
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
         let thread = std::thread::Builder::new()
             .name("corrosion-server".into())
-            .spawn(move || match build_app(state, socket, signal, false) {
+            .spawn(move || match build_app(state, socket, query, signal, false) {
                 Ok(mut app) => {
                     let _ = ready_tx.send(Ok(()));
                     app.run();
