@@ -89,7 +89,7 @@ fn apply_messages(
                     local.push_feed(w.motd.clone(), true);
                 }
             }
-            ServerMessage::WorldState { removed_objects, time_of_day } => {
+            ServerMessage::WorldState { removed_objects, time_of_day, .. } => {
                 removed.clear();
                 for id in removed_objects {
                     removed.set_removed(*id, true);

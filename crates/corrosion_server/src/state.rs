@@ -34,6 +34,10 @@ pub struct ServerState {
     pub clock: f64,
     /// In-game hour 0..24.
     pub time_of_day: f32,
+    /// Current (smoothed) weather, replicated to clients.
+    pub weather: corrosion_gameplay::weather::Weather,
+    /// Admin override; `None` follows natural weather.
+    pub weather_override: Option<corrosion_gameplay::weather::Weather>,
     /// Players that are not online right now, keyed by identity hex.
     pub offline_players: HashMap<String, PlayerRecord>,
     pub clients: HashMap<ClientId, Entity>,
@@ -68,6 +72,8 @@ impl ServerState {
             nodes: NodeStates::default(),
             clock: 0.0,
             time_of_day: 8.0,
+            weather: Default::default(),
+            weather_override: None,
             offline_players: HashMap::new(),
             clients: HashMap::new(),
             next_net_id: 1,
@@ -109,9 +115,21 @@ impl ServerState {
         corrosion_gameplay::environment::daylight(self.time_of_day)
     }
 
-    /// Air temperature at a position, including the day/night swing.
+    /// Air temperature at a position, including the day/night swing and weather.
     pub fn air_temperature(&self, p: Vec3) -> f32 {
-        self.generator.base_temperature_c(p.x, p.z) - corrosion_gameplay::environment::NIGHT_COOLING_C * (1.0 - self.daylight())
+        self.generator.base_temperature_c(p.x, p.z)
+            - corrosion_gameplay::environment::NIGHT_COOLING_C * (1.0 - self.daylight())
+            - self.weather.cooling_c()
+    }
+
+    /// The weather the world is heading towards (natural or admin override).
+    pub fn target_weather(&self) -> corrosion_gameplay::weather::Weather {
+        self.weather_override.unwrap_or_else(|| corrosion_gameplay::weather::natural(self.config.world_seed, self.clock, self.time_of_day))
+    }
+
+    /// Whether something built is overhead (a roof keeps the rain off).
+    pub fn sheltered(&self, p: Vec3) -> bool {
+        self.structures.raycast(p + Vec3::Y * 1.7, Vec3::Y, 30.0).is_some()
     }
 }
 

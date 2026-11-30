@@ -126,7 +126,7 @@ pub fn process_connections(
                     &mut server,
                     client_id,
                     Channel::Bulk,
-                    &ServerMessage::WorldState { removed_objects: removed, time_of_day: state.time_of_day },
+                    &ServerMessage::WorldState { removed_objects: removed, time_of_day: state.time_of_day, weather: state.weather },
                 );
                 send(&mut server, client_id, Channel::Reliable, &ServerMessage::Teleport { position: record.position, velocity: Vec3::ZERO });
                 send(&mut server, client_id, Channel::Reliable, &ServerMessage::Inventory(record.inventory.clone()));

@@ -36,6 +36,7 @@ pub enum Sfx {
     Build,
     Eat,
     Splash,
+    Thunder,
 }
 
 /// Looping ambient beds.
@@ -46,10 +47,11 @@ pub enum Ambience {
     Crickets,
     Waves,
     Fire,
+    Rain,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 29] = [
+    pub const ALL: [Sfx; 30] = [
         Sfx::StepGrass,
         Sfx::StepSand,
         Sfx::StepSnow,
@@ -79,6 +81,7 @@ impl Sfx {
         Sfx::Build,
         Sfx::Eat,
         Sfx::Splash,
+        Sfx::Thunder,
     ];
 
     /// How many random variants to generate.
@@ -87,6 +90,7 @@ impl Sfx {
             Sfx::StepGrass | Sfx::StepSand | Sfx::StepSnow | Sfx::StepHard | Sfx::StepWater => 5,
             Sfx::ChopWood | Sfx::HitStone | Sfx::HitFlesh | Sfx::Swing | Sfx::Rustle => 3,
             Sfx::WolfHowl | Sfx::BearGrowl | Sfx::Hurt => 2,
+            Sfx::Thunder => 3,
             _ => 1,
         }
     }
@@ -96,6 +100,19 @@ impl Sfx {
         let mut rng = Pcg32::new(0x50_0D ^ ((self as u64) << 8) ^ variant as u64);
         let r = |rng: &mut Pcg32, a: f32, b: f32| rng.range(a, b);
         match self {
+            Sfx::Thunder => {
+                // A sharp crack followed by a long, uneven rumble.
+                let len = r(&mut rng, 4.0, 6.0);
+                let crack_gain = r(&mut rng, 0.3, 0.9);
+                let mut b = brown(len, &mut rng).lowpass(|t| 260.0 - t * 30.0).gain(1.6);
+                let pulses: Vec<(f32, f32)> = (0..7).map(|_| (rng.range(0.0, len * 0.7), rng.range(0.4, 1.0))).collect();
+                b = b.envelope(move |t| {
+                    let roll: f32 = pulses.iter().map(|(at, a)| a * (-((t - at) / 0.5).powi(2)).exp()).sum();
+                    (0.35 + roll) * (1.0 - t / len).max(0.0).powf(1.5)
+                });
+                b.mix(&noise(0.25, &mut rng).highpass(800.0).lowpass(|_| 6000.0).envelope(perc(0.002, 0.07)), 0.0, crack_gain);
+                b.normalize(0.9)
+            }
             Sfx::StepGrass => {
                 let f = r(&mut rng, 1400.0, 2200.0);
                 let mut b = noise(0.14, &mut rng).bandpass(|_| f, 0.7).envelope(perc(0.006, 0.035));
@@ -269,7 +286,7 @@ impl Sfx {
 }
 
 impl Ambience {
-    pub const ALL: [Ambience; 5] = [Ambience::Wind, Ambience::Birds, Ambience::Crickets, Ambience::Waves, Ambience::Fire];
+    pub const ALL: [Ambience; 6] = [Ambience::Wind, Ambience::Birds, Ambience::Crickets, Ambience::Waves, Ambience::Fire, Ambience::Rain];
 
     /// Renders a seamless loop.
     pub fn render(self) -> Buf {
@@ -314,6 +331,19 @@ impl Ambience {
                 let swell = |t: f32| 0.35 + 0.65 * (t / 4.0 * std::f32::consts::TAU).sin().max(0.0).powf(1.5);
                 noise(len + 1.0, &mut rng).lowpass(move |t| 300.0 + 1500.0 * swell(t)).envelope(swell).make_loop(1.0).normalize(0.5)
             }
+            Ambience::Rain => {
+                // Dense hiss of rain plus individual drops ticking on leaves and ground.
+                let len = 7.0;
+                let swell = |t: f32| 0.8 + 0.12 * (t * 0.9).sin() + 0.08 * (t * 2.7 + 0.5).sin();
+                let mut b = noise(len + 0.8, &mut rng).highpass(900.0).lowpass(|_| 7000.0).envelope(swell).gain(0.5);
+                b.mix(&brown(len + 0.8, &mut rng).lowpass(|_| 400.0).gain(0.25), 0.0, 1.0);
+                for _ in 0..900 {
+                    let f = rng.range(1800.0, 6000.0);
+                    let drop = noise(0.012, &mut rng).bandpass(move |_| f, 3.0).envelope(perc(0.0005, 0.003));
+                    b.mix(&drop, rng.range(0.0, len), rng.range(0.15, 0.6));
+                }
+                b.make_loop(0.8).normalize(0.5)
+            }
             Ambience::Fire => {
                 let mut b = brown(4.5, &mut rng).lowpass(|_| 500.0).gain(0.4);
                 for _ in 0..40 {
@@ -335,7 +365,9 @@ mod tests {
         for s in Sfx::ALL {
             for v in 0..s.variants() {
                 let b = s.render(v);
-                assert!(!b.is_empty() && b.duration() < 4.0, "{s:?} duration {}", b.duration());
+                // Thunder rolls on; everything else is a short one-shot.
+                let max = if s == Sfx::Thunder { 7.0 } else { 4.0 };
+                assert!(!b.is_empty() && b.duration() < max, "{s:?} duration {}", b.duration());
                 let peak = b.0.iter().fold(0.0f32, |a, x| a.max(x.abs()));
                 assert!(peak > 0.05 && peak <= 1.0, "{s:?} peak {peak}");
                 assert!(b.0.iter().all(|x| x.is_finite()), "{s:?} has NaN");

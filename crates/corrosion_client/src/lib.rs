@@ -28,12 +28,14 @@ pub mod player;
 pub mod remote;
 pub mod settings;
 pub mod settings_menu;
+pub mod sky;
 pub mod slots;
 pub mod structure_models;
 pub mod structures;
 pub mod terrain;
 pub mod ui;
 pub mod viewmodel;
+pub mod weather;
 pub mod world;
 
 use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
@@ -114,6 +116,8 @@ pub fn run() {
             viewmodel::ViewModelPlugin,
             grass::GrassPlugin,
             audio::AudioPlugin,
+            weather::WeatherPlugin,
+            sky::SkyPlugin,
         ))
         .add_systems(OnEnter(AppState::InGame), spawn_local_player)
         .init_resource::<QuitAfterMenu>()

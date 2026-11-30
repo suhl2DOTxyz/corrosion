@@ -30,6 +30,15 @@ pub fn tick_world(
     state.tick += 1;
     let day = state.config.day_length_secs as f64;
     state.time_of_day = ((state.time_of_day as f64 + dt * 24.0 / day) % 24.0) as f32;
+    // Weather drifts towards its target; it starts settled when the server boots.
+    let target = state.target_weather();
+    if state.tick == 1 {
+        state.weather = target;
+    } else {
+        // Natural fronts roll in slowly; admin changes settle within seconds.
+        let seconds = if state.weather_override.is_some() { 2.0 } else { 30.0 };
+        state.weather.approach(&target, dt as f32, seconds);
+    }
 
     // Respawn depleted nodes once per second.
     if state.tick.is_multiple_of(state.config.tick_rate as u64) {
@@ -62,6 +71,7 @@ pub fn replicate(
     }
     let now = state.clock;
     let time_of_day = state.time_of_day;
+    let weather = state.weather;
     for (viewer, vbody, mut sync) in &mut viewers {
         let mut relevant: HashSet<NetId> = HashSet::new();
         let mut states = Vec::new();
@@ -141,7 +151,7 @@ pub fn replicate(
             send(&mut server, viewer.client_id, Channel::Reliable, &ServerMessage::EntitySpawned { id, kind });
         }
         sync.replicated = relevant;
-        send(&mut server, viewer.client_id, Channel::Unreliable, &ServerMessage::Snapshot { time: now, time_of_day, entities: states });
+        send(&mut server, viewer.client_id, Channel::Unreliable, &ServerMessage::Snapshot { time: now, time_of_day, weather, entities: states });
     }
 }
 

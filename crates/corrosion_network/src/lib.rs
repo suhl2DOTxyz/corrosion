@@ -17,6 +17,7 @@ use corrosion_gameplay::building::{Building, BuildingId, PieceId, PieceKind, Tie
 use corrosion_gameplay::deployables::{Deployable, DeployableId};
 use corrosion_gameplay::movement::MoveMode;
 use corrosion_gameplay::survival::Vitals;
+use corrosion_gameplay::weather::Weather;
 use corrosion_items::{CraftJob, Inventory, ItemId, ItemStack, PlayerInventory, RecipeId, SlotRef};
 use corrosion_shared::Vec3;
 use corrosion_world::WorldSettings;
@@ -25,7 +26,7 @@ use renet::{ChannelConfig, ConnectionConfig, SendType};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Changes whenever the wire format changes incompatibly.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 /// Netcode protocol id ("CORROSN" + version byte).
 pub const PROTOCOL_ID: u64 = 0x434F_5252_4F53_4E00 | PROTOCOL_VERSION as u64;
 pub const DEFAULT_PORT: u16 = 28_015;
@@ -215,7 +216,7 @@ pub struct Welcome {
 pub enum ServerMessage {
     Welcome(Welcome),
     /// Full world delta state (bulk channel) sent after `Welcome`.
-    WorldState { removed_objects: Vec<ObjectId>, time_of_day: f32 },
+    WorldState { removed_objects: Vec<ObjectId>, time_of_day: f32, weather: Weather },
     ObjectsRemoved(Vec<ObjectId>),
     ObjectsRestored(Vec<ObjectId>),
     /// Feedback for a successful gathering hit.
@@ -231,7 +232,7 @@ pub enum ServerMessage {
     EntitySpawned { id: NetId, kind: EntityKind },
     EntityDespawned(NetId),
     /// Periodic state of nearby entities (unreliable channel).
-    Snapshot { time: f64, time_of_day: f32, entities: Vec<EntityState> },
+    Snapshot { time: f64, time_of_day: f32, weather: Weather, entities: Vec<EntityState> },
     Died { cause: String },
     Respawned { position: Vec3 },
     Chat { from: String, text: String },

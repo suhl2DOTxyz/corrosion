@@ -26,6 +26,7 @@ impl Plugin for EnvironmentPlugin {
                 Update,
                 (advance_time, update_sky, sync_view_sun, follow_water, apply_graphics_settings)
                     .chain()
+                    .after(crate::weather::WeatherUpdate)
                     .run_if(in_state(AppState::InGame)),
             );
     }
@@ -172,9 +173,16 @@ fn rgb(v: Vec3) -> Color {
     Color::srgb(v.x, v.y, v.z)
 }
 
-fn update_sky(
+fn luma(c: Vec3) -> f32 {
+    c.dot(Vec3::new(0.2126, 0.7152, 0.0722))
+}
+
+/// Lighting, fog and sky colours from the time of day and the weather.
+pub fn update_sky(
     tod: Res<TimeOfDay>,
     settings: Res<ClientSettings>,
+    weather: Res<crate::weather::WeatherState>,
+    mut look: ResMut<crate::sky::SkyLook>,
     mut clear: ResMut<ClearColor>,
     mut ambient: ResMut<GlobalAmbientLight>,
     mut sun: Query<(&mut DirectionalLight, &mut Transform), (With<Sun>, Without<Moon>)>,
@@ -184,39 +192,87 @@ fn update_sky(
     let h = tod.sun_height();
     let day = smooth(-0.08, 0.25, h);
     let dusk = smooth(-0.15, 0.05, h) * (1.0 - smooth(0.05, 0.35, h));
+    let w = weather.current;
+    let overcast = smooth(0.35, 1.0, w.clouds);
+    let gloom = (w.rain * 0.6 + w.storm * 0.4).min(1.0);
+    let haze = w.fog.max(w.rain * 0.4);
+    let flash = weather.flash;
 
     let night_sky = Vec3::new(0.018, 0.024, 0.045);
     let day_sky = Vec3::new(0.62, 0.72, 0.82);
     let dusk_sky = Vec3::new(0.86, 0.52, 0.32);
     let mut horizon = mix(night_sky, day_sky, day);
     horizon = mix(horizon, dusk_sky, dusk * 0.75);
+    let mut zenith = mix(Vec3::new(0.005, 0.009, 0.026), Vec3::new(0.25, 0.43, 0.75), day);
+    zenith = mix(zenith, Vec3::new(0.3, 0.32, 0.5), dusk * 0.5);
+    // Overcast skies turn a flat grey, darker under rain clouds.
+    let grey = Vec3::splat(luma(horizon) * (1.0 - gloom * 0.5)) * Vec3::new(0.97, 1.0, 1.04);
+    horizon = mix(horizon, grey, overcast * 0.85);
+    zenith = mix(zenith, grey * 0.9, overcast * 0.9);
+    // Fog and rain wash the horizon out to a pale haze.
+    horizon = mix(horizon, Vec3::splat(luma(horizon) * 1.08 + 0.015 * day), haze * 0.55);
+    let horizon_lit = horizon + Vec3::new(0.5, 0.52, 0.6) * flash * 0.35;
 
     let dir = tod.sun_direction();
+    let sun_color = mix(Vec3::new(1.0, 0.98, 0.95), Vec3::new(1.0, 0.62, 0.36), dusk);
+    let shade_sun = (1.0 - 0.85 * overcast) * (1.0 - 0.4 * w.fog);
     if let Ok((mut light, mut tf)) = sun.single_mut() {
-        light.illuminance = 11_000.0 * smooth(-0.02, 0.3, h);
-        light.color = rgb(mix(Vec3::new(1.0, 0.98, 0.95), Vec3::new(1.0, 0.62, 0.36), dusk));
+        light.illuminance = 11_000.0 * smooth(-0.02, 0.3, h) * shade_sun;
+        light.color = rgb(sun_color);
         *tf = Transform::IDENTITY.looking_to(dir, Vec3::Y);
     }
+    let moon_travel = Vec3::new(-dir.x, dir.y.min(-0.4), -dir.z).normalize();
     if let Ok((mut light, mut tf)) = moon.single_mut() {
-        light.illuminance = 900.0 * (1.0 - day);
-        *tf = Transform::IDENTITY.looking_to(Vec3::new(-dir.x, dir.y.min(-0.4), -dir.z).normalize(), Vec3::Y);
+        light.illuminance = 900.0 * (1.0 - day) * (1.0 - 0.8 * overcast);
+        *tf = Transform::IDENTITY.looking_to(moon_travel, Vec3::Y);
     }
-    ambient.brightness = 70.0 + 205.0 * day;
-    ambient.color = rgb(mix(Vec3::new(0.5, 0.58, 0.85), Vec3::new(0.86, 0.9, 1.0), day));
+    // Skylight: overcast days lose the sun but keep a bright, flat ambient.
+    ambient.brightness = (70.0 + 205.0 * day) * (1.0 - 0.35 * gloom) * (1.0 + 0.25 * overcast * day) + flash * 2200.0;
+    ambient.color = rgb(mix(mix(Vec3::new(0.5, 0.58, 0.85), Vec3::new(0.86, 0.9, 1.0), day), Vec3::splat(0.92), overcast * 0.6));
+
+    // Clouds: white by day, warm at dusk, dark at night and under rain.
+    let mut cloud_lit = mix(Vec3::new(0.06, 0.07, 0.1), Vec3::new(0.96, 0.96, 0.97), day);
+    cloud_lit = mix(cloud_lit, Vec3::new(1.0, 0.66, 0.48), dusk * 0.8);
+    cloud_lit *= 1.0 - gloom * 0.55;
+    let cloud_shade = mix(cloud_lit * 0.52, zenith * 0.85, 0.25);
+    let underwater = weather.underwater;
+    *look = crate::sky::SkyLook {
+        zenith: if underwater { horizon } else { zenith },
+        horizon,
+        sun_dir: -dir,
+        sun_visible: smooth(-0.05, 0.02, h) * (1.0 - 0.7 * overcast),
+        sun_glow: sun_color,
+        glow_strength: smooth(-0.12, 0.08, h) * (1.0 - 0.85 * overcast) * (0.55 + 0.6 * dusk),
+        moon_dir: -moon_travel,
+        moon_visible: (1.0 - day) * (1.0 - 0.9 * overcast),
+        cloud_lit,
+        cloud_shade,
+        coverage: if underwater { 0.0 } else { w.clouds },
+        darkness: (w.rain * 0.8 + w.storm * 0.4).min(1.0),
+        stars: (1.0 - day) * (1.0 - overcast) * (1.0 - haze),
+        flash,
+        cloud_offset: weather.cloud_offset,
+        haze: (w.fog * 0.9).max(w.rain * 0.3),
+    };
 
     if let Ok((cam_tf, mut fog)) = cam.single_mut() {
         let rd = settings.graphics.render_distance;
         if cam_tf.translation().y < WATER_LEVEL {
-            let water = Vec3::new(0.04, 0.16, 0.18) * (0.25 + 0.75 * day);
+            let water = Vec3::new(0.04, 0.16, 0.18) * (0.25 + 0.75 * day) * (1.0 - 0.4 * overcast);
             fog.color = rgb(water);
             fog.falloff = FogFalloff::Linear { start: 0.0, end: 28.0 };
             clear.0 = rgb(water);
+            look.horizon = water;
+            look.zenith = water;
         } else {
-            fog.color = rgb(horizon);
+            fog.color = rgb(horizon_lit);
             fog.directional_light_color = rgb(mix(Vec3::new(1.0, 0.9, 0.7), Vec3::new(1.0, 0.55, 0.3), dusk))
-                .with_alpha(0.35 * day);
-            fog.falloff = FogFalloff::Linear { start: rd * 0.35, end: rd };
-            clear.0 = rgb(horizon);
+                .with_alpha(0.35 * day * (1.0 - overcast));
+            // Visibility: fog banks close in to ~50 m, rain to about half the view distance.
+            let end = (rd * (1.0 - 0.92 * w.fog.powf(0.7)) * (1.0 - 0.45 * w.rain)).max(45.0);
+            let start = end * (0.35 - 0.35 * haze);
+            fog.falloff = FogFalloff::Linear { start, end };
+            clear.0 = rgb(horizon_lit);
         }
     }
 }

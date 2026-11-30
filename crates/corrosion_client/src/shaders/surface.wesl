@@ -31,6 +31,9 @@ var detail_sampler: sampler;
 var normal_array: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103)
 var normal_sampler: sampler;
+// x: rain wetness 0..1.
+@group(constants::MATERIAL_BIND_GROUP) @binding(104)
+var<uniform> surface_params: vec4<f32>;
 
 @fragment
 fn fragment(
@@ -79,6 +82,11 @@ fn fragment(
         let k = bump[s];
         pbr_input.N = normalize((t * tn.x - b * tn.y) * inv * k + n * max(tn.z, 0.2));
     }
+
+    // Rain: wet surfaces darken and turn glossy, upward faces most.
+    let wet = surface_params.x * (0.45 + 0.55 * smoothstep(-0.2, 0.7, pbr_input.N.y));
+    pbr_input.material.base_color = vec4<f32>(pbr_input.material.base_color.rgb * mix(1.0, 0.68, wet), pbr_input.material.base_color.a);
+    pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, 0.32, wet);
 
     pbr_input.material.base_color = alpha_discard(
         pbr_input.material.flags,

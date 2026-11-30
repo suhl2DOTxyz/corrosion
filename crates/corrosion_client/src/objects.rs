@@ -48,6 +48,9 @@ pub struct SurfaceExtension {
     #[texture(102, dimension = "2d_array")]
     #[sampler(103)]
     pub normals: Handle<Image>,
+    /// x: rain wetness 0..1.
+    #[uniform(104)]
+    pub params: Vec4,
 }
 
 impl MaterialExtension for SurfaceExtension {
@@ -113,7 +116,7 @@ fn setup_models(mut commands: Commands, mut materials: ResMut<Assets<ObjectMat>>
     info!("Built surface texture arrays in {:?}", started.elapsed());
     commands.insert_resource(ObjectMaterial(materials.add(ExtendedMaterial {
         base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.88, reflectance: 0.12, ..default() },
-        extension: SurfaceExtension { detail: images.add(detail), normals: images.add(normals) },
+        extension: SurfaceExtension { detail: images.add(detail), normals: images.add(normals), params: Vec4::ZERO },
     })));
 }
 

@@ -149,6 +149,26 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   (grading, normalisation, procedural fur). Textures are embedded in the binary (~3.4 MB).
 - Cost measured in the autotest: ~50–51 FPS avg vs ~52–56 before (busy machine, debug build).
 
+### Phase 7 — Weather and sky ✅
+- `corrosion_gameplay::weather`: clouds, rain, fog, wind and storm intensity. Natural weather is a
+  pure function of (seed, world age, hour) — fronts every ~15 min, ~45 % clear, ~15 % rain,
+  a few % storms, fog mostly on calm mornings — so it needs no saving. Server smooths towards
+  it (30 s; 2 s for `/weather` overrides) and replicates it in snapshots (protocol v4).
+- Gameplay: weather cools the air (clouds, rain, wind chill); rain wets players unless a roof is
+  overhead (server raycast against structures), snow wets less, deserts stay dry. Fixed the
+  survival model so steady rain out-wets drying.
+- `sky.rs` + `sky.wesl`: sky dome with zenith/horizon gradient (horizon = fog colour, same
+  tonemapping as lit surfaces, so terrain melts into the sky), sun disc and glow, moon, stars,
+  procedural cloud layer drifting with the wind with sun-side shading and silver linings;
+  fog/rain haze hides the sky; lightning lights the clouds.
+- `weather.rs` + `rain.wesl`: rain streaks / snowflakes on three camera-centred cylinders
+  (slanted by wind, hidden under roofs, one layer on Low quality), wet terrain and objects
+  (darker, glossier), lightning flashes with thunder delayed by distance, rain/wind ambience,
+  birds and crickets fall quiet in the rain. Overcast dims the sun and flattens the light;
+  fog and rain pull the distance fog in (down to ~45 m in thick fog).
+- Autotest: storm, wetness, lightning, fog, sunset, night sky and snowfall checks + screenshots.
+- Measured in the autotest: ~46–48 FPS avg (includes a heavy storm; busy machine, debug build).
+
 ### Multiplayer hosting ✅
 - "Friends can join" setting hosts the single-player world on UDP 28015 (LAN, port forwarding
   or playit.gg); admin commands are off while hosting. EOS planned behind a feature flag
@@ -185,7 +205,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 - Each building piece is its own entity (batched by Bevy); very large bases may need merged meshes.
 - No tool cupboard / team authorisation UI yet: only the building's creator is an owner.
 - Models are still low-poly (now textured); trees use leaf-textured blobs, not alpha cards.
-- Sky is a flat colour (no gradient/sky dome); water is a plain glossy plane.
+- Water is still a plain glossy plane (no waves or reflections of the sky).
 - Remote players have no name tags or held-item models yet.
 - Server logs printed before the log plugin starts (world load messages) are not shown.
 
@@ -193,7 +213,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 1. EOS transport behind the `eos` feature once the maintainer has downloaded the SDK and created
    a product (see `docs/EOS.md`).
-2. Weather (rain, fog, wind), sky dome and better water.
+2. Better water (waves, sky reflection), wind-swayed vegetation.
 4. World content: roads, ruins, abandoned buildings; server browser (Cloudflare Workers list).
 5. Release build + performance pass on an idle machine.
 

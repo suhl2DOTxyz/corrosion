@@ -176,8 +176,9 @@ impl Vitals {
         if env.in_water {
             self.wetness = 1.0;
         } else {
-            self.wetness = (self.wetness + env.rain * 0.02 * dt).min(1.0);
-            let dry_rate = 0.008 + (env.air_temperature_c + env.heat_sources_c).max(0.0) * 0.0008;
+            self.wetness = (self.wetness + env.rain * 0.03 * dt).min(1.0);
+            // Nothing dries while it is still raining on you.
+            let dry_rate = (0.008 + (env.air_temperature_c + env.heat_sources_c).max(0.0) * 0.0008) * (1.0 - env.rain);
             self.wetness = (self.wetness - dry_rate * dt).max(0.0);
         }
 
@@ -315,6 +316,10 @@ mod tests {
     fn swimming_makes_you_wet_and_cold() {
         let mut v = Vitals::spawn();
         run(&mut v, &Exposure { in_water: true, air_temperature_c: 14.0, ..Default::default() }, 60.0);
+        // Steady rain soaks you even on a warm day.
+        let mut dry = Vitals::spawn();
+        run(&mut dry, &Exposure { rain: 1.0, air_temperature_c: 22.0, ..Default::default() }, 20.0);
+        assert!(dry.wetness > 0.4, "rain did not soak: {}", dry.wetness);
         assert_eq!(v.wetness, 1.0);
         assert!(v.feels_like_c < 8.0, "feels {}", v.feels_like_c);
     }

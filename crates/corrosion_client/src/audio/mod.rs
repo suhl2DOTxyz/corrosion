@@ -377,7 +377,7 @@ struct AmbientLoop(Ambience);
 
 fn spawn_ambience(mut commands: Commands, sounds: Option<Res<Sounds>>) {
     let Some(sounds) = sounds else { return };
-    for a in [Ambience::Wind, Ambience::Birds, Ambience::Crickets, Ambience::Waves] {
+    for a in [Ambience::Wind, Ambience::Birds, Ambience::Crickets, Ambience::Waves, Ambience::Rain] {
         commands.spawn((
             AudioPlayer::new(sounds.ambience[&a].clone()),
             PlaybackSettings::LOOP.with_volume(Volume::SILENT),
@@ -392,6 +392,7 @@ fn ambience_mix(
     time: Res<Time>,
     tod: Res<TimeOfDay>,
     settings: Res<ClientSettings>,
+    weather: Res<crate::weather::WeatherState>,
     world: Option<Res<GameWorld>>,
     cam: Query<&GlobalTransform, With<PlayerCamera>>,
     mut loops: Query<(&AmbientLoop, &mut AudioSink)>,
@@ -413,12 +414,26 @@ fn ambience_mix(
     }
     let leafy = matches!(biome, Biome::TemperateForest | Biome::DenseWoodland | Biome::Grassland | Biome::Swamp);
     let exposed = matches!(biome, Biome::Snow | Biome::RockyMountains | Biome::Desert | Biome::Coastal);
+    let w = weather.current;
+    // Animals fall quiet in the rain; wind follows the weather.
+    let calm = 1.0 - w.rain.max(w.storm);
+    let falling = weather.falling();
+    let rain_level = match weather.precipitation {
+        corrosion_gameplay::weather::Precipitation::Rain => falling * if weather.sheltered { 0.55 } else { 0.9 },
+        // Snow is almost silent; a soft hiss in heavy snowfall.
+        corrosion_gameplay::weather::Precipitation::Snow => falling * 0.12,
+        corrosion_gameplay::weather::Precipitation::None => 0.0,
+    };
     let target = |a: Ambience| -> f32 {
         let v: f32 = match a {
-            Ambience::Wind => 0.18 + (p.y / 150.0).clamp(0.0, 0.5) + if exposed { 0.2 } else { 0.0 },
-            Ambience::Birds => day * if leafy { 0.45 } else { 0.08 },
-            Ambience::Crickets => (1.0 - day) * if leafy { 0.35 } else { 0.05 },
-            Ambience::Waves => (wet as f32 / 12.0) * 0.8,
+            Ambience::Wind => {
+                let gusts = ((w.wind - 3.0) / 12.0).clamp(0.0, 0.6);
+                (0.14 + (p.y / 150.0).clamp(0.0, 0.5) + if exposed { 0.2 } else { 0.0 } + gusts) * if weather.sheltered { 0.6 } else { 1.0 }
+            }
+            Ambience::Birds => day * calm * if leafy { 0.45 } else { 0.08 },
+            Ambience::Crickets => (1.0 - day) * calm * if leafy { 0.35 } else { 0.05 },
+            Ambience::Waves => (wet as f32 / 12.0) * (0.8 + 0.3 * w.storm),
+            Ambience::Rain => rain_level,
             Ambience::Fire => 0.0,
         };
         if underwater { v * 0.15 } else { v }

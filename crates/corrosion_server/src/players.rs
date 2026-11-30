@@ -368,6 +368,23 @@ fn run_command(
             }
             None => "usage: /time <hour>".into(),
         },
+        "/weather" => {
+            use corrosion_gameplay::weather::WeatherPreset;
+            match args.first().copied() {
+                Some("auto") => {
+                    state.weather_override = None;
+                    "Weather follows nature again".into()
+                }
+                Some(name) => match WeatherPreset::parse(name) {
+                    Some(p) => {
+                        state.weather_override = Some(p.weather());
+                        format!("Weather set to {}", p.name())
+                    }
+                    None => "usage: /weather clear|cloudy|overcast|rain|storm|fog|auto".into(),
+                },
+                None => format!("Weather: {} (rain {:.0}%, wind {:.0} m/s)", state.weather.describe(), state.weather.rain * 100.0, state.weather.wind),
+            }
+        }
         "/spawn" => {
             use corrosion_gameplay::ai::{Brain, Intent, Species};
             let species = match args.first().copied() {
@@ -468,7 +485,12 @@ pub fn tick_vitals(
             heat_sources_c: crate::structures::heat_near(&state, body.position),
             insulation_c: insulation,
             in_water: body.mode == MoveMode::Swimming || body.position.y < WATER_LEVEL - 0.6,
-            rain: 0.0,
+            rain: corrosion_gameplay::weather::rain_exposure(
+                &state.weather,
+                state.generator.biome_at(body.position.x, body.position.z),
+                body.position.y,
+                state.sheltered(body.position),
+            ),
             sprinting: body.sprinting && body.velocity.length() > 1.0,
             jumped: std::mem::take(&mut body.jumped),
             radiation: 0.0,

@@ -255,7 +255,7 @@ fn drive(
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     world: Option<Res<GameWorld>>,
     streamer: Option<Res<TerrainStreamer>>,
-    diagnostics: Res<DiagnosticsStore>,
+    (diagnostics, weather): (Res<DiagnosticsStore>, Res<crate::weather::WeatherState>),
     local: Res<LocalState>,
     data: Res<Data>,
     structures: Res<crate::structures::ClientStructures>,
@@ -601,9 +601,67 @@ fn drive(
                 send(&mut client, &ClientMessage::Chat("/heal".into()));
             }
             if at.timer > 4.0 {
-                at.step = 13;
-                at.timer = 0.0;
-                at.done = 0;
+                next_step(&mut at);
+            }
+        }
+        // Weather and sky: storm, fog, sunset, night sky and snowfall.
+        12 => {
+            let chat = |client: &mut RenetClient, s: &str| send(client, &ClientMessage::Chat(s.into()));
+            if once(&mut at, 0, 0.0) {
+                // Away from the wolves of the previous step.
+                let target = at.biome_targets.iter().find(|(b, _)| *b == Biome::TemperateForest).map(|t| t.1).unwrap_or(pos);
+                send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", target.x, target.z)));
+                chat(&mut client, "/heal");
+                chat(&mut client, "/weather storm");
+                chat(&mut client, "/time 14");
+                look.pitch = 0.08;
+            }
+            if once(&mut at, 1, 9.0) {
+                let w = weather.current;
+                info!("AUTOTEST storm: rain {:.2} clouds {:.2} storm {:.2} falling {:.2} strikes {}", w.rain, w.clouds, w.storm, weather.falling(), weather.strikes);
+                at.check(w.rain > 0.6 && w.clouds > 0.8 && weather.falling() > 0.5, "storm weather reaches the client and rain falls");
+                shot(&mut at, "storm");
+            }
+            if once(&mut at, 2, 9.5) {
+                info!("AUTOTEST wetness {:.3}", local.vitals.wetness);
+                at.check(local.vitals.wetness > 0.01, "rain soaks the player (server survival model)");
+                chat(&mut client, "/weather fog");
+            }
+            if once(&mut at, 3, 17.0) {
+                info!("AUTOTEST fog {:.2}, lightning strikes {}", weather.current.fog, weather.strikes);
+                at.check(weather.current.fog > 0.7, "fog weather reaches the client");
+                at.check(weather.strikes >= 1, "lightning strikes during the storm");
+                shot(&mut at, "fog");
+                chat(&mut client, "/weather clear");
+                chat(&mut client, "/time 17.8");
+                let sun = -corrosion_gameplay::environment::sun_direction(17.8);
+                look.yaw = (-sun.x).atan2(-sun.z);
+                look.pitch = 0.1;
+            }
+            if once(&mut at, 4, 24.0) {
+                shot(&mut at, "sunset");
+                chat(&mut client, "/time 0.5");
+                look.pitch = 0.75;
+            }
+            if once(&mut at, 5, 27.0) {
+                shot(&mut at, "night_sky");
+                if let Some((_, snow)) = at.biome_targets.iter().find(|(b, _)| *b == Biome::Snow).copied() {
+                    send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", snow.x, snow.z)));
+                }
+                chat(&mut client, "/weather rain");
+                chat(&mut client, "/time 12");
+                look.pitch = 0.0;
+            }
+            if once(&mut at, 6, 35.0) {
+                let snowing = weather.precipitation == corrosion_gameplay::weather::Precipitation::Snow && weather.falling() > 0.4;
+                info!("AUTOTEST snowfall: {:?} falling {:.2}", weather.precipitation, weather.falling());
+                at.check(snowing, "precipitation falls as snow in the snowfields");
+                shot(&mut at, "snowfall");
+                chat(&mut client, "/weather auto");
+                chat(&mut client, "/time 10");
+            }
+            if at.timer > 36.0 {
+                next_step(&mut at);
             }
         }
         // Visit each biome via /tp.

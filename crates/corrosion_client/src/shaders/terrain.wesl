@@ -23,7 +23,7 @@ import bevy_pbr::render::{
 };
 
 struct TerrainParams {
-    // x: unused, y: unused, z: macro variation scale, w: normal map strength
+    // x: rain wetness 0..1, y: unused, z: macro variation scale, w: normal map strength
     scales: vec4<f32>,
 }
 
@@ -130,10 +130,11 @@ fn fragment(
     let perturbed = normalize(n + vec3<f32>(tnormal.x, 0.0, -tnormal.y) * strength);
     pbr_input.N = perturbed;
 
-    pbr_input.material.base_color = vec4<f32>(albedo, 1.0);
-    // Glossier wet ground at the waterline.
-    let wet = smoothstep(0.8, 0.0, w.y) * (1.0 - steep);
-    pbr_input.material.perceptual_roughness = mix(rough, 0.45, wet);
+    // Glossier wet ground at the waterline, and everywhere after rain.
+    let shore = smoothstep(0.8, 0.0, w.y) * (1.0 - steep);
+    let rain_wet = terrain.scales.x * mix(1.0, 0.6, steep);
+    pbr_input.material.base_color = vec4<f32>(albedo * mix(1.0, 0.62, rain_wet), 1.0);
+    pbr_input.material.perceptual_roughness = mix(mix(rough, 0.45, shore), 0.28, rain_wet);
 
     pbr_input.material.base_color = alpha_discard(
         pbr_input.material.flags,

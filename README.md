@@ -35,7 +35,11 @@ headless dedicated server.
   rusty metal, foliage, fabric, fur) with normal maps
 - Procedurally synthesised sound: footsteps by surface, tools, weapons, wildlife, UI and
   ambient wind, birds, crickets, waves and fires (no audio files)
-- Day/night lighting, distance fog, sea surface and underwater fog
+- Dynamic weather shared by everyone on a server: drifting clouds, rain, snow in cold places,
+  thunderstorms with lightning and thunder, fog banks and wind. Rain soaks and chills you
+  unless you are under a roof, and leaves the ground and buildings wet
+- Sky dome with sun, moon, stars, sunsets and weather-lit clouds; day/night lighting,
+  distance fog, sea surface and underwater fog
 - Persistent, versioned, crash-safe world saves (players, inventories, depleted nodes)
 - Main menu, direct connect, settings (display, graphics, audio, mouse, key rebinding),
   pause menu, death screen, F3 debug overlay, F12 screenshots
@@ -168,7 +172,7 @@ player's character. `Ctrl+C` saves the world and shuts the server down cleanly.
 
 Single-player worlds are saved to `~/.local/share/corrosion/saves/singleplayer/`.
 Press **Enter** to chat. Single player enables the admin commands `/tp x z`,
-`/give item [count]`, `/time hour` and `/heal` (press `/` to start one). On a
+`/give item [count]`, `/time hour`, `/weather clear|cloudy|overcast|rain|storm|fog|auto` and `/heal` (press `/` to start one). On a
 dedicated server they are available when `allow_cheats = true`.
 
 ## Configuration
