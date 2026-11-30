@@ -16,13 +16,48 @@ pub const VARIANTS: u8 = 4;
 /// Number of object LOD levels.
 pub const OBJECT_LODS: u8 = 3;
 
+/// Surface material of a triangle: selects a photographic detail texture
+/// (and normal map) in the object shader. Vertex colours still set the hue.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum Surface {
+    /// Untextured vertex colour.
+    #[default]
+    Plain = 0,
+    Bark = 1,
+    Wood = 2,
+    Stone = 3,
+    Metal = 4,
+    Foliage = 5,
+    Cloth = 6,
+    Hide = 7,
+}
+
+impl Surface {
+    /// Texture array layers, in order (layer = surface - 1).
+    pub const TEXTURED: [Surface; 7] = [Surface::Bark, Surface::Wood, Surface::Stone, Surface::Metal, Surface::Foliage, Surface::Cloth, Surface::Hide];
+}
+
 /// CPU-side mesh under construction (linear vertex colours, flat normals).
+///
+/// Texture coordinates are generated per triangle by box projection in model
+/// space (metres), so models need no hand-made UVs. `surface` and `grain`
+/// apply to the triangles added after they are set.
 #[derive(Default, Clone, Debug)]
 pub struct MeshBuilder {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub colors: Vec<[f32; 4]>,
+    /// Box-projected texture coordinates in metres.
+    pub uvs: Vec<[f32; 2]>,
+    /// x: `Surface` as a float.
+    pub surfaces: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
+    /// Surface for subsequently added triangles.
+    pub surface: Surface,
+    /// Model-space axis (0 = X, 1 = Y, 2 = Z) the texture's U direction
+    /// (wood grain) should follow where possible; `None` = default projection.
+    pub grain: Option<usize>,
 }
 
 #[inline]
@@ -50,12 +85,40 @@ impl MeshBuilder {
         let n = (b - a).cross(c - a).normalize_or_zero();
         let base = self.positions.len() as u32;
         let col = lin(color);
+        // Box projection onto the plane of the dominant normal axis. Side
+        // faces map V to -Y so vertical texture features stay vertical.
+        let an = n.abs();
+        let d = if an.x >= an.y && an.x >= an.z {
+            0
+        } else if an.y >= an.z {
+            1
+        } else {
+            2
+        };
+        let (ua, va) = match self.grain {
+            Some(g) if g != d && g < 3 => (g, 3 - d - g),
+            _ => match d {
+                0 => (2, 1),
+                1 => (0, 2),
+                _ => (0, 1),
+            },
+        };
+        let surface = self.surface as u8 as f32;
         for p in [a, b, c] {
             self.positions.push(p.to_array());
             self.normals.push(n.to_array());
             self.colors.push([col[0], col[1], col[2], 1.0]);
+            self.uvs.push([p[ua], if va == 1 { -p[va] } else { p[va] }]);
+            self.surfaces.push([surface, 0.0]);
         }
         self.indices.extend_from_slice(&[base, base + 1, base + 2]);
+    }
+
+    /// Runs `f` with `surface` set, restoring the previous surface afterwards.
+    pub fn with_surface(&mut self, surface: Surface, f: impl FnOnce(&mut Self)) {
+        let prev = std::mem::replace(&mut self.surface, surface);
+        f(self);
+        self.surface = prev;
     }
 
     pub fn quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, color: [f32; 3]) {
@@ -149,6 +212,9 @@ impl MeshBuilder {
             .extend(other.positions.iter().map(|p| (rot * Vec3::from(*p) * scale + translation).to_array()));
         self.normals.extend(other.normals.iter().map(|n| (rot * Vec3::from(*n)).to_array()));
         self.colors.extend(other.colors.iter().map(|c| [c[0] * tint[0], c[1] * tint[1], c[2] * tint[2], c[3]]));
+        // Texture coordinates stay in model space, so textures move with objects.
+        self.uvs.extend(other.uvs.iter().map(|uv| [uv[0] * scale, uv[1] * scale]));
+        self.surfaces.extend_from_slice(&other.surfaces);
         self.indices.extend(other.indices.iter().map(|i| i + base));
     }
 }
@@ -230,6 +296,11 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
     let mut rng = Pcg32::new(0xA11CE ^ ((kind as u64) << 16) ^ ((variant as u64) << 8) ^ lod as u64);
     let hi = lod == 0;
     let far = lod >= 2;
+    m.surface = match kind.class() {
+        corrosion_world::objects::ObjectClass::Rock => Surface::Stone,
+        corrosion_world::objects::ObjectClass::Plant => Surface::Foliage,
+        _ => Surface::Bark,
+    };
     match kind {
         ObjectKind::PineTree | ObjectKind::SnowPine => {
             let snow = kind == ObjectKind::SnowPine;
@@ -240,6 +311,7 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
             }
             let sides = if far { 4 } else if hi { 7 } else { 5 };
             let green = shade(PINE_GREEN, rng.range(0.85, 1.1));
+            m.surface = Surface::Foliage;
             for t in 0..tiers {
                 let f = t as f32 / tiers as f32;
                 let base_y = if far { h * 0.15 } else { h * (0.18 + f * 0.62) };
@@ -262,6 +334,7 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
             }
             let blobs = if far { 1 } else if hi { 5 } else { 2 };
             let leaf = shade(LEAF_GREEN, rng.range(0.85, 1.12));
+            m.surface = Surface::Foliage;
             for i in 0..blobs {
                 let a = i as f32 / blobs as f32 * TAU + rng.range(0.0, 0.8);
                 let off = if blobs == 1 { Vec3::ZERO } else { Vec3::new(a.cos() * 1.5, rng.range(-0.4, 0.8), a.sin() * 1.5) };
@@ -282,6 +355,7 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
                 }
             }
             let blobs = if far { 1 } else if hi { 4 } else { 2 };
+            m.surface = Surface::Foliage;
             for i in 0..blobs {
                 let y = h * (0.6 + 0.4 * i as f32 / blobs as f32);
                 let off = Vec3::new(rng.range(-0.8, 0.8), 0.0, rng.range(-0.8, 0.8));
@@ -315,6 +389,7 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
             }
             let blobs = if far { 1 } else if hi { 4 } else { 2 };
             let leaf = [0.19, 0.25, 0.1];
+            m.surface = Surface::Foliage;
             for i in 0..blobs {
                 let a = i as f32 / blobs as f32 * TAU;
                 let off = if blobs == 1 { Vec3::ZERO } else { Vec3::new(a.cos() * 1.8, rng.range(-0.3, 0.3), a.sin() * 1.8) };
@@ -323,6 +398,7 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
             }
         }
         ObjectKind::Cactus => {
+            m.surface = Surface::Plain;
             let green = [0.24, 0.4, 0.18];
             let h = rng.range(2.2, 3.2);
             let sides = if hi { 8 } else { 4 };
@@ -347,6 +423,7 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
             }
             let top = point(1.0);
             let leaves = if far { 4 } else { 7 };
+            m.surface = Surface::Foliage;
             for i in 0..leaves {
                 let a = i as f32 / leaves as f32 * TAU;
                 let dir = Vec3::new(a.cos(), 0.0, a.sin());
@@ -374,6 +451,7 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
             }
         }
         ObjectKind::DryShrub => {
+            m.surface = Surface::Bark;
             let c = [0.5, 0.42, 0.26];
             for _ in 0..if hi { 7 } else { 3 } {
                 let a = rng.range(0.0, TAU);
@@ -492,8 +570,30 @@ mod tests {
             let m = lib.get(kind, 1, 0);
             assert_eq!(m.positions.len(), m.normals.len());
             assert_eq!(m.positions.len(), m.colors.len());
+            assert_eq!(m.positions.len(), m.uvs.len());
+            assert_eq!(m.positions.len(), m.surfaces.len());
             assert!(m.indices.iter().all(|&i| (i as usize) < m.positions.len()));
         }
+    }
+
+    #[test]
+    fn trees_use_bark_and_foliage_textures() {
+        let m = build_model(ObjectKind::OakTree, 0, 0);
+        let has = |s: Surface| m.surfaces.iter().any(|v| v[0] == s as u8 as f32);
+        assert!(has(Surface::Bark) && has(Surface::Foliage));
+        let rock = build_model(ObjectKind::Boulder, 0, 0);
+        assert!(rock.surfaces.iter().all(|v| v[0] == Surface::Stone as u8 as f32));
+    }
+
+    #[test]
+    fn grain_steers_the_u_axis() {
+        let mut m = MeshBuilder { grain: Some(1), ..Default::default() };
+        // A face whose normal is +Z: by default U follows X; with vertical grain U follows Y.
+        m.tri(Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 2.0, 0.0), [1.0; 3]);
+        assert_eq!(m.uvs[2], [2.0, 0.0]);
+        m.grain = None;
+        m.tri(Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 2.0, 0.0), [1.0; 3]);
+        assert_eq!(m.uvs[4], [1.0, -0.0]);
     }
 
     #[test]

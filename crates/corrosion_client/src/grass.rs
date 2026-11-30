@@ -96,8 +96,9 @@ fn build_grass(wg: &WorldGen, coord: ChunkCoord, blocked: &[(Vec2, f32)]) -> Opt
             let y = wg.ground_height(x, z);
             let g = s.biome.ground_color();
             let dry = matches!(s.biome, Biome::Desert | Biome::Coastal | Biome::RockyMountains);
-            let base = if dry { [g[0] * 0.8, g[1] * 0.75, g[2] * 0.6] } else { [g[0] * 0.75, g[1] * 0.85, g[2] * 0.6] };
-            let tip = if dry { [g[0] * 1.15, g[1] * 1.05, g[2] * 0.8] } else { [g[0] * 1.1, g[1] * 1.25, g[2] * 0.85] };
+            // Matched to the photographic ground textures: darker roots, muted tips.
+            let base = if dry { [g[0] * 0.8, g[1] * 0.75, g[2] * 0.6] } else { [g[0] * 0.6, g[1] * 0.68, g[2] * 0.5] };
+            let tip = if dry { [g[0] * 1.15, g[1] * 1.05, g[2] * 0.8] } else { [g[0] * 0.95, g[1] * 1.0, g[2] * 0.72] };
             let lin = |c: [f32; 3], k: f32| [srgb(c[0] * k).min(1.0), srgb(c[1] * k).min(1.0), srgb(c[2] * k).min(1.0), 1.0];
             let k = 0.85 + 0.3 * rng.next_f32();
             for b in 0..3 {

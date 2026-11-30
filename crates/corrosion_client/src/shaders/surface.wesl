@@ -1,0 +1,97 @@
+// CORROSION object surfaces: photographic detail on vertex-coloured models.
+//
+// Every object mesh (trees, rocks, buildings, deployables, animals, players,
+// held items) carries box-projected UVs in metres (uv) and a surface id
+// (uv_b.x: 0 = plain, 1..7 = bark, wood, stone, metal, foliage, cloth, hide).
+// The detail maps are normalised to a mean of 0.3, so dividing by 0.3 keeps
+// the authored vertex colour on average while adding real texture. Normal
+// maps are applied with a tangent frame derived from screen-space
+// derivatives, so meshes need no tangent attribute.
+import bevy_pbr::render::{
+    pbr_fragment::pbr_input_from_standard_material,
+    pbr_functions::alpha_discard,
+};
+
+@if(PREPASS_PIPELINE)
+import bevy_pbr::{
+    prepass::io::{VertexOutput, FragmentOutput},
+    deferred::functions::deferred_output,
+};
+@else
+import bevy_pbr::render::{
+    forward_io::{VertexOutput, FragmentOutput},
+    pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
+};
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(100)
+var detail_array: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101)
+var detail_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(102)
+var normal_array: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(103)
+var normal_sampler: sampler;
+
+@fragment
+fn fragment(
+    in: VertexOutput,
+    @builtin(front_facing) is_front: bool,
+) -> FragmentOutput {
+    var pbr_input = pbr_input_from_standard_material(in, is_front);
+
+    var surface = 0;
+    var uv = vec2<f32>(0.0);
+@if(VERTEX_UVS_A) {
+    uv = in.uv;
+}
+@if(VERTEX_UVS_B) {
+    surface = i32(in.uv_b.x + 0.5);
+}
+    let s = clamp(surface, 0, 7);
+    // Metres per texture repeat, roughness and normal strength per surface.
+    var tiles = array<f32, 8>(1.0, 1.6, 1.4, 2.0, 1.6, 1.3, 0.45, 0.7);
+    var roughness = array<f32, 8>(0.88, 0.95, 0.86, 0.9, 0.6, 0.85, 0.95, 0.75);
+    var bump = array<f32, 8>(0.0, 1.0, 0.7, 0.9, 0.6, 0.8, 0.8, 0.9);
+
+    let tuv = uv / tiles[s];
+    let layer = max(s - 1, 0);
+    // Derivatives are taken in uniform control flow, before any branch.
+    let p = in.world_position.xyz;
+    let dp1 = dpdx(p);
+    let dp2 = dpdy(p);
+    let duv1 = dpdx(tuv);
+    let duv2 = dpdy(tuv);
+    let detail = textureSampleGrad(detail_array, detail_sampler, tuv, layer, duv1, duv2).rgb * (1.0 / 0.3);
+    let tn = textureSampleGrad(normal_array, normal_sampler, tuv, layer, duv1, duv2).xyz * 2.0 - 1.0;
+
+    if (s > 0) {
+        pbr_input.material.base_color = vec4<f32>(pbr_input.material.base_color.rgb * detail, 1.0);
+        pbr_input.material.perceptual_roughness = roughness[s];
+
+        // Cotangent frame (Schüler): T follows +U, B follows +V.
+        let n = pbr_input.N;
+        let dp2perp = cross(dp2, n);
+        let dp1perp = cross(n, dp1);
+        let t = dp2perp * duv1.x + dp1perp * duv2.x;
+        let b = dp2perp * duv1.y + dp1perp * duv2.y;
+        let inv = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
+        // OpenGL-style normal maps: green points towards decreasing V.
+        let k = bump[s];
+        pbr_input.N = normalize((t * tn.x - b * tn.y) * inv * k + n * max(tn.z, 0.2));
+    }
+
+    pbr_input.material.base_color = alpha_discard(
+        pbr_input.material.flags,
+        pbr_input.material.alpha_cutoff,
+        pbr_input.material.base_color
+    );
+
+    var out: FragmentOutput;
+@if(PREPASS_PIPELINE) {
+    out = deferred_output(in, pbr_input);
+} @else {
+    out.color = apply_pbr_lighting(pbr_input);
+    out.color = main_pass_post_lighting_processing(pbr_input, out.color);
+}
+    return out;
+}

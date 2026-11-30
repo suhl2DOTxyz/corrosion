@@ -50,12 +50,106 @@ pub type TerrainMaterialType = ExtendedMaterial<StandardMaterial, TerrainExtensi
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
 pub struct TerrainExtension {
-    /// x: fine scale, y: mid scale, z: macro scale (1/metres), w: detail strength.
+    /// z: macro variation scale (1/metres), w: normal map strength.
     #[uniform(100)]
     pub scales: Vec4,
     #[texture(101)]
     #[sampler(102)]
     pub noise: Handle<Image>,
+    /// Photographic colour maps, one array layer per ground type.
+    #[texture(103, dimension = "2d_array")]
+    #[sampler(104)]
+    pub albedo: Handle<Image>,
+    #[texture(105, dimension = "2d_array")]
+    #[sampler(106)]
+    pub normals: Handle<Image>,
+}
+
+/// CC0 textures from ambientCG (see CREDITS.md), in layer order:
+/// grass, forest floor, sand, rock, snow, mud.
+const LAYER_COLOR: [&[u8]; 6] = [
+    include_bytes!("../../../assets/textures/terrain/grass_color.jpg"),
+    include_bytes!("../../../assets/textures/terrain/forest_color.jpg"),
+    include_bytes!("../../../assets/textures/terrain/sand_color.jpg"),
+    include_bytes!("../../../assets/textures/terrain/rock_color.jpg"),
+    include_bytes!("../../../assets/textures/terrain/snow_color.jpg"),
+    include_bytes!("../../../assets/textures/terrain/mud_color.jpg"),
+];
+const LAYER_NORMAL: [&[u8]; 6] = [
+    include_bytes!("../../../assets/textures/terrain/grass_normal.jpg"),
+    include_bytes!("../../../assets/textures/terrain/forest_normal.jpg"),
+    include_bytes!("../../../assets/textures/terrain/sand_normal.jpg"),
+    include_bytes!("../../../assets/textures/terrain/rock_normal.jpg"),
+    include_bytes!("../../../assets/textures/terrain/snow_normal.jpg"),
+    include_bytes!("../../../assets/textures/terrain/mud_normal.jpg"),
+];
+
+/// Decodes JPEG layers into one mip-mapped 2D array texture.
+pub fn build_texture_array(layers: &[&[u8]], srgb: bool) -> Result<Image, String> {
+    use bevy::image::{CompressedImageFormats, ImageType};
+    use bevy::render::render_resource::{TextureDataOrder, TextureViewDescriptor, TextureViewDimension};
+    let mut size = 0u32;
+    let mut data = Vec::new();
+    let mut mips = 0u32;
+    for bytes in layers {
+        let img = Image::from_buffer(bytes, ImageType::Extension("jpg"), CompressedImageFormats::NONE, srgb, ImageSampler::Default, RenderAssetUsages::RENDER_WORLD)
+            .map_err(|e| e.to_string())?;
+        let w = img.texture_descriptor.size.width;
+        if img.texture_descriptor.size.height != w || !w.is_power_of_two() {
+            return Err(format!("texture layers must be square powers of two, got {w}"));
+        }
+        if size == 0 {
+            size = w;
+        } else if size != w {
+            return Err(format!("layer size mismatch: {w} vs {size}"));
+        }
+        let rgba = img.data.ok_or("decoded image has no data")?;
+        // Mip chain by 2x2 box filtering (layer-major order).
+        let mut level = rgba;
+        let mut s = w;
+        mips = 0;
+        loop {
+            data.extend_from_slice(&level);
+            mips += 1;
+            if s == 1 {
+                break;
+            }
+            let ns = s / 2;
+            let mut next = vec![0u8; (ns * ns * 4) as usize];
+            for y in 0..ns {
+                for x in 0..ns {
+                    for c in 0..4 {
+                        let p = |xx: u32, yy: u32| level[((yy * s + xx) * 4 + c) as usize] as u32;
+                        let sum = p(2 * x, 2 * y) + p(2 * x + 1, 2 * y) + p(2 * x, 2 * y + 1) + p(2 * x + 1, 2 * y + 1);
+                        next[((y * ns + x) * 4 + c) as usize] = (sum / 4) as u8;
+                    }
+                }
+            }
+            level = next;
+            s = ns;
+        }
+    }
+    let format = if srgb { TextureFormat::Rgba8UnormSrgb } else { TextureFormat::Rgba8Unorm };
+    let mut image = Image::new_uninit(
+        Extent3d { width: size, height: size, depth_or_array_layers: layers.len() as u32 },
+        TextureDimension::D2,
+        format,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.data = Some(data);
+    image.data_order = TextureDataOrder::LayerMajor;
+    image.texture_descriptor.mip_level_count = mips;
+    image.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..default() });
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
+        anisotropy_clamp: 8,
+        ..default()
+    });
+    Ok(image)
 }
 
 impl MaterialExtension for TerrainExtension {
@@ -224,6 +318,7 @@ fn to_bevy_mesh(d: TerrainMeshData) -> Mesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, d.positions)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, d.normals)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, d.uvs)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, d.uv1)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, d.colors)
         .with_inserted_indices(Indices::U32(d.indices))
 }
@@ -233,11 +328,15 @@ fn create_terrain_material(
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<TerrainMaterialType>>,
 ) {
+    let started = std::time::Instant::now();
     let noise = images.add(generate_detail_texture(256, 0xC0FF_EE11));
+    let albedo = build_texture_array(&LAYER_COLOR, true).expect("embedded terrain colour maps are valid");
+    let normals = build_texture_array(&LAYER_NORMAL, false).expect("embedded terrain normal maps are valid");
+    info!("Built terrain texture arrays in {:?}", started.elapsed());
     let material = materials.add(ExtendedMaterial {
-        base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.93, reflectance: 0.18, ..default() },
-        // Fine detail tiles every 3.5 m, mid every 23 m, macro patches every 140 m.
-        extension: TerrainExtension { scales: Vec4::new(1.0 / 3.5, 1.0 / 23.0, 1.0 / 140.0, 1.0), noise },
+        base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.93, reflectance: 0.2, ..default() },
+        // Macro tonal patches every 140 m; normal map strength 0.9.
+        extension: TerrainExtension { scales: Vec4::new(0.0, 0.0, 1.0 / 140.0, 0.9), noise, albedo: images.add(albedo), normals: images.add(normals) },
     });
     commands.insert_resource(TerrainMaterial(material));
 }
@@ -341,6 +440,17 @@ mod tests {
             last = lod;
         }
         assert_eq!(desired_lod(5000.0, 600.0, q), None);
+    }
+
+    #[test]
+    fn embedded_terrain_textures_decode_into_arrays() {
+        let img = build_texture_array(&LAYER_COLOR, true).unwrap();
+        assert_eq!(img.texture_descriptor.size.depth_or_array_layers, 6);
+        assert_eq!(img.texture_descriptor.size.width, 1024);
+        assert_eq!(img.texture_descriptor.mip_level_count, 11);
+        let n = build_texture_array(&LAYER_NORMAL, false).unwrap();
+        assert_eq!(n.texture_descriptor.size.width, 512);
+        assert_eq!(n.texture_descriptor.format, TextureFormat::Rgba8Unorm);
     }
 
     #[test]

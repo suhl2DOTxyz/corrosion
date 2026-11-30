@@ -14,9 +14,12 @@ pub const TERRAIN_LODS: u32 = 4;
 pub struct TerrainMeshData {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
-    /// Linear-space RGBA vertex colours.
+    /// RGB: linear tint multiplier (≈1) for the texture layers. A: mud weight.
     pub colors: Vec<[f32; 4]>,
+    /// Texture layer weights: (forest floor, sand).
     pub uvs: Vec<[f32; 2]>,
+    /// Texture layer weights: (rock, snow). Grass is whatever remains.
+    pub uv1: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
     pub min_height: f32,
     pub max_height: f32,
@@ -25,20 +28,6 @@ pub struct TerrainMeshData {
 /// Grid spacing in metres for a LOD level.
 pub fn lod_step(lod: u32) -> i32 {
     1 << lod.min(TERRAIN_LODS - 1)
-}
-
-#[inline]
-fn srgb_to_linear(c: f32) -> f32 {
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-#[inline]
-fn mix3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
 
 /// Builds the render mesh for one chunk at the requested LOD.
@@ -67,6 +56,7 @@ pub fn build_terrain_mesh(wg: &WorldGen, coord: ChunkCoord, lod: u32) -> Terrain
         normals: Vec::with_capacity(vw * vw + skirt_count + 4),
         colors: Vec::with_capacity(vw * vw + skirt_count + 4),
         uvs: Vec::with_capacity(vw * vw + skirt_count + 4),
+        uv1: Vec::with_capacity(vw * vw + skirt_count + 4),
         indices: Vec::with_capacity((n * n * 6) as usize + skirt_count * 12),
         min_height: f32::MAX,
         max_height: f32::MIN,
@@ -91,11 +81,12 @@ pub fn build_terrain_mesh(wg: &WorldGen, coord: ChunkCoord, lod: u32) -> Terrain
             let len = (nx * nx + ny * ny + nz * nz).sqrt();
             let normal = [nx / len, ny / len, nz / len];
 
-            let color = ground_color(wg, wx, wz, h, normal[1], blur);
+            let (tint, w) = ground_layers(wg, wx, wz, h, normal[1], blur);
             out.positions.push([lx, h, lz]);
             out.normals.push(normal);
-            out.colors.push(color);
-            out.uvs.push([wx / 4.0, wz / 4.0]);
+            out.colors.push([tint[0], tint[1], tint[2], w[LAYER_MUD]]);
+            out.uvs.push([w[LAYER_FOREST], w[LAYER_SAND]]);
+            out.uv1.push([w[LAYER_ROCK], w[LAYER_SNOW]]);
             out.min_height = out.min_height.min(h);
             out.max_height = out.max_height.max(h);
         }
@@ -137,6 +128,7 @@ pub fn build_terrain_mesh(wg: &WorldGen, coord: ChunkCoord, lod: u32) -> Terrain
         out.normals.push(out.normals[top]);
         out.colors.push(out.colors[top]);
         out.uvs.push(out.uvs[top]);
+        out.uv1.push(out.uv1[top]);
     }
     let count = border.len() as u32;
     for i in 0..count {
@@ -154,46 +146,95 @@ pub fn build_terrain_mesh(wg: &WorldGen, coord: ChunkCoord, lod: u32) -> Terrain
     out
 }
 
-/// Ground colour (linear RGBA) for a vertex.
-fn ground_color(wg: &WorldGen, x: f32, z: f32, h: f32, normal_y: f32, blur: f32) -> [f32; 4] {
-    let center = wg.sample(x, z);
-    let mut c = center.biome.ground_color();
-    // Soft biome borders: average with offset samples.
-    let mut acc = c;
-    for (dx, dz) in [(blur, 0.0), (-blur, 0.0), (0.0, blur), (0.0, -blur)] {
-        let b = wg.biome_at(x + dx, z + dz).ground_color();
-        acc[0] += b[0];
-        acc[1] += b[1];
-        acc[2] += b[2];
+/// Terrain texture layers (indices into the client's texture array).
+pub const LAYER_GRASS: usize = 0;
+pub const LAYER_FOREST: usize = 1;
+pub const LAYER_SAND: usize = 2;
+pub const LAYER_ROCK: usize = 3;
+pub const LAYER_SNOW: usize = 4;
+pub const LAYER_MUD: usize = 5;
+pub const LAYERS: usize = 6;
+
+/// Texture layer mix for a biome: grass, forest floor, sand, rock, snow, mud.
+pub fn biome_layers(b: Biome) -> [f32; LAYERS] {
+    match b {
+        Biome::Ocean => [0.0, 0.0, 0.7, 0.0, 0.0, 0.3],
+        Biome::Coastal => [0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+        Biome::Grassland => [0.85, 0.15, 0.0, 0.0, 0.0, 0.0],
+        Biome::TemperateForest => [0.45, 0.55, 0.0, 0.0, 0.0, 0.0],
+        Biome::DenseWoodland => [0.15, 0.75, 0.0, 0.0, 0.0, 0.1],
+        Biome::Swamp => [0.25, 0.1, 0.0, 0.0, 0.0, 0.65],
+        Biome::Desert => [0.0, 0.0, 0.9, 0.1, 0.0, 0.0],
+        Biome::RockyMountains => [0.0, 0.25, 0.1, 0.65, 0.0, 0.0],
+        Biome::Snow => [0.0, 0.0, 0.0, 0.05, 0.95, 0.0],
     }
-    c = [acc[0] / 5.0, acc[1] / 5.0, acc[2] / 5.0];
+}
+
+/// Subtle per-biome colour shift applied on top of the photographic textures.
+fn biome_tint(b: Biome) -> [f32; 3] {
+    match b {
+        Biome::Grassland => [0.98, 1.02, 0.9],
+        Biome::DenseWoodland => [0.82, 0.9, 0.84],
+        Biome::Swamp => [0.82, 0.88, 0.72],
+        Biome::Desert => [1.08, 0.98, 0.88],
+        Biome::Snow => [0.97, 1.0, 1.04],
+        _ => [1.0, 1.0, 1.0],
+    }
+}
+
+/// Tint and texture layer weights for a vertex.
+fn ground_layers(wg: &WorldGen, x: f32, z: f32, h: f32, normal_y: f32, blur: f32) -> ([f32; 3], [f32; LAYERS]) {
+    let center = wg.sample(x, z);
+    // Soft biome borders: average with offset samples.
+    let mut w = biome_layers(center.biome);
+    let mut tint = biome_tint(center.biome);
+    for (dx, dz) in [(blur, 0.0), (-blur, 0.0), (0.0, blur), (0.0, -blur)] {
+        let b = wg.biome_at(x + dx, z + dz);
+        for (acc, v) in w.iter_mut().zip(biome_layers(b)) {
+            *acc += v;
+        }
+        let t = biome_tint(b);
+        for k in 0..3 {
+            tint[k] += t[k];
+        }
+    }
+    for v in &mut w {
+        *v /= 5.0;
+    }
+    for t in &mut tint {
+        *t /= 5.0;
+    }
+    let lerp_to = |w: &mut [f32; LAYERS], layer: usize, t: f32| {
+        for (i, v) in w.iter_mut().enumerate() {
+            *v = *v * (1.0 - t) + if i == layer { t } else { 0.0 };
+        }
+    };
 
     // Large-scale tonal variation so fields are not a flat colour.
     let v = wg.color_variation(x, z);
-    c = [c[0] * (0.9 + 0.2 * v), c[1] * (0.9 + 0.2 * v), c[2] * (0.92 + 0.16 * v)];
+    let k = 0.9 + 0.2 * v;
+    tint = [tint[0] * k, tint[1] * k, tint[2] * (0.93 + 0.14 * v)];
 
     // Snow caps on high, flat-ish ground.
     let snow_line = 105.0 + v * 12.0;
     if center.biome != Biome::Desert {
         let snow = smoothstep(snow_line, snow_line + 8.0, h) * smoothstep(0.62, 0.8, normal_y);
-        c = mix3(c, Biome::Snow.ground_color(), snow);
+        lerp_to(&mut w, LAYER_SNOW, snow);
     }
-
-    // Exposed rock on steep slopes.
+    // Exposed rock on steep slopes (snow does not stick to cliffs either).
     let cliff = smoothstep(0.82, 0.68, normal_y);
-    c = mix3(c, center.biome.cliff_color(), cliff);
+    lerp_to(&mut w, LAYER_ROCK, cliff);
 
-    // Wet sand at the waterline and darker sea floor with depth.
+    // Darker, wet ground at the waterline and with depth.
     if h < WATER_LEVEL + 0.7 {
-        let wet = smoothstep(WATER_LEVEL + 0.7, WATER_LEVEL, h) * 0.22;
-        c = [c[0] * (1.0 - wet), c[1] * (1.0 - wet), c[2] * (1.0 - wet * 0.8)];
+        let wet = smoothstep(WATER_LEVEL + 0.7, WATER_LEVEL, h) * 0.28;
+        tint = [tint[0] * (1.0 - wet), tint[1] * (1.0 - wet), tint[2] * (1.0 - wet * 0.8)];
     }
     if h < WATER_LEVEL {
-        let depth = smoothstep(0.0, 25.0, WATER_LEVEL - h) * 0.45;
-        c = [c[0] * (1.0 - depth), c[1] * (1.0 - depth * 0.8), c[2] * (1.0 - depth * 0.6)];
+        let depth = smoothstep(0.0, 25.0, WATER_LEVEL - h) * 0.5;
+        tint = [tint[0] * (1.0 - depth), tint[1] * (1.0 - depth * 0.8), tint[2] * (1.0 - depth * 0.6)];
     }
-
-    [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2]), 1.0]
+    (tint, w)
 }
 
 #[cfg(test)]
@@ -212,6 +253,12 @@ mod tests {
             assert_eq!(m.positions.len(), m.normals.len());
             assert_eq!(m.positions.len(), m.colors.len());
             assert_eq!(m.positions.len(), m.uvs.len());
+            assert_eq!(m.positions.len(), m.uv1.len());
+            // Explicit layer weights never exceed 1 (grass takes the remainder).
+            for i in 0..m.positions.len() {
+                let sum = m.uvs[i][0] + m.uvs[i][1] + m.uv1[i][0] + m.uv1[i][1] + m.colors[i][3];
+                assert!(sum <= 1.0001, "weights sum to {sum}");
+            }
             assert_eq!(m.indices.len(), n * n * 6 + 4 * n * 12);
             assert!(m.indices.iter().all(|&i| (i as usize) < m.positions.len()));
         }

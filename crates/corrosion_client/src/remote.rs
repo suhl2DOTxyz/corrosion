@@ -9,7 +9,7 @@ use corrosion_items::ItemId;
 use corrosion_network::{EntityKind, EntityState, NetId, ServerMessage, anim};
 use corrosion_shared::rng::Pcg32;
 
-use crate::models::MeshBuilder;
+use crate::models::{MeshBuilder, Surface};
 use crate::net::{Data, NetMessage, Session};
 use crate::objects::{ObjectMaterial, to_mesh};
 use crate::AppState;
@@ -92,8 +92,8 @@ struct AnimalMeshes {
 
 /// Body (without legs) and one leg mesh for a species, plus hip positions.
 fn animal_parts(species: Species) -> (MeshBuilder, MeshBuilder, [Vec3; 4]) {
-    let mut body = MeshBuilder::default();
-    let mut leg = MeshBuilder::default();
+    let mut body = MeshBuilder { surface: Surface::Hide, ..Default::default() };
+    let mut leg = MeshBuilder { surface: Surface::Hide, ..Default::default() };
     let mut rng = Pcg32::new(0xA417 ^ species as u64);
     match species {
         Species::Deer => {
@@ -133,14 +133,14 @@ fn animal_parts(species: Species) -> (MeshBuilder, MeshBuilder, [Vec3; 4]) {
             (body, leg, [Vec3::new(-0.1, 0.5, -0.33), Vec3::new(0.1, 0.5, -0.33), Vec3::new(-0.1, 0.5, 0.33), Vec3::new(0.1, 0.5, 0.33)])
         }
         Species::Bear => {
-            let c = [0.3, 0.21, 0.14];
+            let c = [0.25, 0.19, 0.14];
             body.blob(Vec3::new(0.0, 0.95, 0.05), Vec3::new(0.48, 0.45, 0.85), true, 0.06, c, &mut rng, |_, _| None);
             body.blob(Vec3::new(0.0, 1.15, -0.85), Vec3::new(0.28, 0.26, 0.28), true, 0.05, c, &mut rng, |_, _| None);
             cuboid(&mut body, Vec3::new(-0.1, 1.02, -1.25), Vec3::new(0.1, 1.15, -1.05), [0.4, 0.32, 0.24]);
             for s in [-1.0f32, 1.0] {
                 body.blob(Vec3::new(s * 0.18, 1.4, -0.82), Vec3::splat(0.07), false, 0.0, c, &mut rng, |_, _| None);
             }
-            cuboid(&mut leg, Vec3::new(-0.11, -0.62, -0.11), Vec3::new(0.11, 0.0, 0.11), [0.26, 0.18, 0.12]);
+            cuboid(&mut leg, Vec3::new(-0.11, -0.62, -0.11), Vec3::new(0.11, 0.0, 0.11), [0.21, 0.16, 0.12]);
             (body, leg, [Vec3::new(-0.28, 0.62, -0.5), Vec3::new(0.28, 0.62, -0.5), Vec3::new(-0.28, 0.62, 0.55), Vec3::new(0.28, 0.62, 0.55)])
         }
     }
@@ -186,16 +186,17 @@ fn build_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     let shirt = [0.36, 0.33, 0.27];
     let trousers = [0.2, 0.2, 0.22];
     let skin = [0.72, 0.55, 0.43];
-    let mut torso = MeshBuilder::default();
+    let cloth = || MeshBuilder { surface: Surface::Cloth, ..Default::default() };
+    let mut torso = cloth();
     cuboid(&mut torso, Vec3::new(-0.24, 0.9, -0.13), Vec3::new(0.24, 1.52, 0.13), shirt);
     let mut head = MeshBuilder::default();
     let mut rng = Pcg32::new(7);
     head.blob(Vec3::new(0.0, 1.7, 0.0), Vec3::new(0.15, 0.17, 0.16), true, 0.05, skin, &mut rng, |_, _| None);
-    let mut leg = MeshBuilder::default();
+    let mut leg = cloth();
     cuboid(&mut leg, Vec3::new(-0.09, -0.88, -0.1), Vec3::new(0.09, 0.0, 0.1), trousers);
-    let mut arm = MeshBuilder::default();
+    let mut arm = cloth();
     cuboid(&mut arm, Vec3::new(-0.07, -0.66, -0.07), Vec3::new(0.07, 0.0, 0.07), shirt);
-    let mut bag = MeshBuilder::default();
+    let mut bag = MeshBuilder { surface: Surface::Hide, ..Default::default() };
     cuboid(&mut bag, Vec3::new(-0.18, 0.0, -0.14), Vec3::new(0.18, 0.24, 0.14), [0.5, 0.42, 0.3]);
     cuboid(&mut bag, Vec3::new(-0.05, 0.24, -0.05), Vec3::new(0.05, 0.31, 0.05), [0.4, 0.33, 0.24]);
     commands.insert_resource(HumanMeshes {

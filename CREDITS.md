@@ -3,9 +3,10 @@
 | Asset | Author | License | Location |
 |---|---|---|---|
 | Barlow Semi Condensed (Medium, Bold) | The Barlow Project Authors (Jeremy Tribby) | SIL Open Font License 1.1 (`assets/fonts/OFL-Barlow.txt`) | `assets/fonts/` |
+| Textures Grass004, ScatteredLeaves009, Ground080, Rock030, Snow006, Ground071, Bark014, Wood062, Metal041B, ScatteredLeaves008, Fabric086 | [ambientCG](https://ambientcg.com) (Lennart Demes) | CC0 1.0 Universal (public domain) | `assets/textures/` (resized and graded by `tools/textures/build_textures.py`) |
 
-Everything else (terrain, vegetation and rock models, item icons, UI) is
-original and generated procedurally by CORROSION's own code.
+Everything else (models, fur texture, sounds, item icons, UI) is original and
+generated procedurally by CORROSION's own code.
 
 Rust crates used are listed in `Cargo.lock`; all are under permissive
 licenses (MIT / Apache-2.0 / similar).

@@ -9,14 +9,25 @@ use corrosion_gameplay::building::{PieceKind, STOREY, Tier};
 use corrosion_gameplay::deployables::DeployableKind;
 use corrosion_shared::rng::Pcg32;
 
-use crate::models::MeshBuilder;
+use crate::models::{MeshBuilder, Surface};
 
 fn shade(c: [f32; 3], k: f32) -> [f32; 3] {
     [c[0] * k, c[1] * k, c[2] * k]
 }
 
-/// Axis-aligned box.
+/// Axis-aligned box. Wood grain runs along the box's longest side.
 pub fn cuboid(m: &mut MeshBuilder, a: Vec3, b: Vec3, color: [f32; 3]) {
+    let size = (b - a).abs();
+    let prev_grain = m.grain;
+    if m.surface == Surface::Wood {
+        m.grain = Some(if size.x >= size.y && size.x >= size.z {
+            0
+        } else if size.y >= size.z {
+            1
+        } else {
+            2
+        });
+    }
     let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
     m.quad(p(a.x, b.y, a.z), p(a.x, b.y, b.z), p(b.x, b.y, b.z), p(b.x, b.y, a.z), shade(color, 1.0));
     m.quad(p(a.x, a.y, a.z), p(b.x, a.y, a.z), p(b.x, a.y, b.z), p(a.x, a.y, b.z), shade(color, 0.6));
@@ -24,17 +35,32 @@ pub fn cuboid(m: &mut MeshBuilder, a: Vec3, b: Vec3, color: [f32; 3]) {
     m.quad(p(a.x, a.y, a.z), p(a.x, a.y, b.z), p(a.x, b.y, b.z), p(a.x, b.y, a.z), shade(color, 0.85));
     m.quad(p(a.x, a.y, b.z), p(b.x, a.y, b.z), p(b.x, b.y, b.z), p(a.x, b.y, b.z), shade(color, 0.92));
     m.quad(p(a.x, a.y, a.z), p(a.x, b.y, a.z), p(b.x, b.y, a.z), p(b.x, a.y, a.z), shade(color, 0.92));
+    m.grain = prev_grain;
+}
+
+/// Texture surface of a building tier.
+pub fn tier_surface(tier: Tier) -> Surface {
+    match tier {
+        Tier::Twig => Surface::Bark,
+        Tier::Wood => Surface::Wood,
+        Tier::Stone => Surface::Stone,
+        Tier::Metal => Surface::Metal,
+    }
 }
 
 const TWIG: [f32; 3] = [0.62, 0.52, 0.34];
-const WOOD: [f32; 3] = [0.5, 0.35, 0.21];
+const WOOD: [f32; 3] = [0.47, 0.38, 0.29];
 const STONE: [f32; 3] = [0.56, 0.55, 0.52];
 const METAL: [f32; 3] = [0.42, 0.41, 0.4];
 const RUST: [f32; 3] = [0.5, 0.27, 0.13];
 
 /// Fills a box with tier-specific detail (sticks, planks, bricks, sheets).
-/// `along_x` chooses the direction planks run.
+/// `vertical_planks` stacks planks vertically.
 pub fn panel(m: &mut MeshBuilder, a: Vec3, b: Vec3, tier: Tier, rng: &mut Pcg32, vertical_planks: bool) {
+    m.with_surface(tier_surface(tier), |m| panel_detail(m, a, b, tier, rng, vertical_planks));
+}
+
+fn panel_detail(m: &mut MeshBuilder, a: Vec3, b: Vec3, tier: Tier, rng: &mut Pcg32, vertical_planks: bool) {
     let size = b - a;
     match tier {
         Tier::Twig => {
@@ -135,7 +161,7 @@ pub fn panel(m: &mut MeshBuilder, a: Vec3, b: Vec3, tier: Tier, rng: &mut Pcg32,
 
 /// Mesh of a building piece in its slot frame.
 pub fn piece_mesh(kind: PieceKind, tier: Tier) -> MeshBuilder {
-    let mut m = MeshBuilder::default();
+    let mut m = MeshBuilder { surface: tier_surface(tier), ..Default::default() };
     let mut rng = Pcg32::new(0xB111D ^ ((kind as u64) << 8) ^ tier as u64);
     let h = 1.5;
     let t = 0.1;
@@ -164,6 +190,7 @@ pub fn piece_mesh(kind: PieceKind, tier: Tier) -> MeshBuilder {
             panel(&mut m, Vec3::new(-h, 1.0, -t), Vec3::new(-0.6, 2.2, t), tier, &mut rng, false);
             panel(&mut m, Vec3::new(0.6, 1.0, -t), Vec3::new(h, 2.2, t), tier, &mut rng, false);
             // Bars across the opening.
+            m.surface = Surface::Metal;
             for x in [-0.3, 0.0, 0.3] {
                 cuboid(&mut m, Vec3::new(x - 0.025, 1.0, -0.025), Vec3::new(x + 0.025, 2.2, 0.025), [0.3, 0.3, 0.32]);
             }
@@ -203,6 +230,7 @@ pub fn piece_mesh(kind: PieceKind, tier: Tier) -> MeshBuilder {
                 panel(&mut m, Vec3::new(-0.9, y1 - 0.3, z0), Vec3::new(0.9, y1, z0 + 0.3), tier, &mut rng, false);
             }
             // Stringers.
+            m.surface = Surface::Wood;
             for x in [-0.95, 0.95] {
                 cuboid(&mut m, Vec3::new(x - 0.05, 0.0, -h), Vec3::new(x + 0.05, 0.4, h), shade(WOOD, 0.7));
                 cuboid(&mut m, Vec3::new(x - 0.05, 0.0, h - 0.3), Vec3::new(x + 0.05, STOREY, h), shade(WOOD, 0.7));
@@ -215,12 +243,13 @@ pub fn piece_mesh(kind: PieceKind, tier: Tier) -> MeshBuilder {
 
 /// Mesh of a deployable (base at the origin, facing -Z). `lit` adds glowing parts.
 pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
-    let mut m = MeshBuilder::default();
+    let mut m = MeshBuilder { surface: Surface::Wood, ..Default::default() };
     let mut rng = Pcg32::new(0xDE910 ^ kind as u64);
     match kind {
         DeployableKind::StorageBox => {
             panel(&mut m, Vec3::new(-0.5, 0.0, -0.35), Vec3::new(0.5, 0.62, 0.35), Tier::Wood, &mut rng, false);
             cuboid(&mut m, Vec3::new(-0.52, 0.6, -0.37), Vec3::new(0.52, 0.7, 0.37), shade(WOOD, 0.75));
+            m.surface = Surface::Metal;
             for x in [-0.45, 0.45] {
                 cuboid(&mut m, Vec3::new(x - 0.04, 0.0, -0.37), Vec3::new(x + 0.04, 0.7, 0.37), [0.3, 0.3, 0.31]);
             }
@@ -232,14 +261,17 @@ pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
             }
             cuboid(&mut m, Vec3::new(-0.8, 0.25, -0.38), Vec3::new(0.8, 0.3, 0.38), shade(WOOD, 0.7));
             // A vice and a saw blade.
+            m.surface = Surface::Metal;
             cuboid(&mut m, Vec3::new(0.5, 0.9, -0.2), Vec3::new(0.7, 1.05, 0.0), [0.32, 0.32, 0.34]);
             cuboid(&mut m, Vec3::new(-0.6, 0.9, 0.05), Vec3::new(-0.1, 0.91, 0.25), [0.6, 0.6, 0.62]);
         }
         DeployableKind::Campfire => {
+            m.surface = Surface::Stone;
             for k in 0..8 {
                 let a = k as f32 / 8.0 * std::f32::consts::TAU;
                 m.blob(Vec3::new(a.cos() * 0.42, 0.06, a.sin() * 0.42), Vec3::splat(0.12), false, 0.25, [0.45, 0.44, 0.42], &mut rng, |_, _| None);
             }
+            m.surface = Surface::Bark;
             for k in 0..4 {
                 let a = k as f32 / 4.0 * std::f32::consts::TAU + 0.4;
                 let dir = Vec3::new(a.cos(), 0.0, a.sin());
@@ -247,17 +279,21 @@ pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
             }
         }
         DeployableKind::Furnace => {
+            m.surface = Surface::Stone;
             m.blob(Vec3::new(0.0, 0.7, 0.0), Vec3::new(0.6, 0.85, 0.6), true, 0.08, [0.48, 0.46, 0.43], &mut rng, |_, _| None);
             cuboid(&mut m, Vec3::new(-0.65, 0.0, -0.65), Vec3::new(0.65, 0.2, 0.65), [0.4, 0.39, 0.37]);
             m.cylinder(Vec3::Y * 1.4, Vec3::Y * 1.8, 0.14, 0.12, 6, [0.36, 0.35, 0.34], &mut rng, false);
             // Firebox opening (dark).
+            m.surface = Surface::Plain;
             cuboid(&mut m, Vec3::new(-0.22, 0.25, -0.62), Vec3::new(0.22, 0.6, -0.5), [0.08, 0.05, 0.04]);
         }
         DeployableKind::SleepingBag => {
+            m.surface = Surface::Cloth;
             cuboid(&mut m, Vec3::new(-0.38, 0.0, -0.95), Vec3::new(0.38, 0.12, 0.95), [0.3, 0.4, 0.27]);
             cuboid(&mut m, Vec3::new(-0.38, 0.0, 0.62), Vec3::new(0.38, 0.2, 0.95), [0.35, 0.46, 0.31]);
         }
         DeployableKind::LootBag => {
+            m.surface = Surface::Cloth;
             m.blob(Vec3::new(0.0, 0.2, 0.0), Vec3::new(0.35, 0.22, 0.3), true, 0.15, [0.38, 0.3, 0.22], &mut rng, |_, _| None);
             m.cylinder(Vec3::Y * 0.38, Vec3::Y * 0.5, 0.08, 0.04, 5, [0.3, 0.24, 0.18], &mut rng, true);
         }
@@ -265,6 +301,7 @@ pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
             let tier = if kind == DeployableKind::WoodenDoor { Tier::Wood } else { Tier::Metal };
             // Hinged at local x = -0.6.
             panel(&mut m, Vec3::new(-0.6, 0.0, -0.05), Vec3::new(0.6, 2.2, 0.05), tier, &mut rng, true);
+            m.surface = Surface::Metal;
             cuboid(&mut m, Vec3::new(0.38, 1.0, -0.1), Vec3::new(0.46, 1.1, 0.1), [0.2, 0.2, 0.22]);
         }
     }

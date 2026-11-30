@@ -31,6 +31,10 @@ headless dedicated server.
   hit zones, armour, bleeding, raiding, loot bags on death
 - Wildlife: deer, rabbits, wolves and bears with AI; hunt and butcher them for food and leather
 - First-person controller: walk, sprint, crouch, jump, swim, slopes, steps
+- Photographic CC0 terrain and surface textures (terrain splatting, bark, wood grain, stone,
+  rusty metal, foliage, fabric, fur) with normal maps
+- Procedurally synthesised sound: footsteps by surface, tools, weapons, wildlife, UI and
+  ambient wind, birds, crickets, waves and fires (no audio files)
 - Day/night lighting, distance fog, sea surface and underwater fog
 - Persistent, versioned, crash-safe world saves (players, inventories, depleted nodes)
 - Main menu, direct connect, settings (display, graphics, audio, mouse, key rebinding),

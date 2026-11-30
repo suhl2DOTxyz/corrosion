@@ -15,7 +15,7 @@ use corrosion_shared::rng::Pcg32;
 use crate::game_state::LocalState;
 use crate::interaction::SwingState;
 use crate::keys::{Action, Keybinds};
-use crate::models::MeshBuilder;
+use crate::models::{MeshBuilder, Surface};
 use crate::net::{Data, NetMessage, Session, send};
 use crate::objects::{ObjectMaterial, to_mesh};
 use crate::player::{LocalPlayer, Motor, PlayerCamera};
@@ -112,12 +112,16 @@ fn spawn_view_camera(mut commands: Commands, cam: Query<Entity, Added<PlayerCame
 
 /// Builds a held-item model from the item's icon shape and colours.
 fn held_mesh(shape: &str, p: [f32; 3], s: [f32; 3]) -> MeshBuilder {
-    let mut m = MeshBuilder::default();
+    let mut m = MeshBuilder { surface: Surface::Wood, grain: Some(1), ..Default::default() };
+    // Heads are stone when grey-ish and dark, metal when light; colour decides.
+    let head = if (s[0] - s[2]).abs() < 0.08 && s[0] > 0.5 { Surface::Metal } else { Surface::Stone };
     let mut rng = Pcg32::new(shape.len() as u64);
     let handle = [0.42, 0.3, 0.19];
     match shape {
         "axe" | "pickaxe" | "hammer" => {
             m.cylinder(Vec3::new(0.0, -0.2, 0.0), Vec3::new(0.0, 0.25, -0.05), 0.022, 0.02, 5, p, &mut rng, true);
+            m.surface = head;
+            m.grain = None;
             match shape {
                 "axe" => cuboid(&mut m, Vec3::new(-0.01, 0.15, -0.07), Vec3::new(0.12, 0.27, -0.03), s),
                 "pickaxe" => cuboid(&mut m, Vec3::new(-0.16, 0.2, -0.08), Vec3::new(0.16, 0.25, -0.03), s),
@@ -126,14 +130,17 @@ fn held_mesh(shape: &str, p: [f32; 3], s: [f32; 3]) -> MeshBuilder {
         }
         "torch" => {
             m.cylinder(Vec3::new(0.0, -0.2, 0.0), Vec3::new(0.0, 0.2, -0.04), 0.022, 0.025, 5, handle, &mut rng, false);
+            m.surface = Surface::Cloth;
             m.blob(Vec3::new(0.0, 0.22, -0.045), Vec3::splat(0.04), false, 0.1, [1.0, 0.7, 0.25], &mut rng, |_, _| None);
         }
         "spear" => {
             m.cylinder(Vec3::new(0.0, -0.3, 0.3), Vec3::new(0.0, 0.25, -0.6), 0.02, 0.018, 5, p, &mut rng, false);
+            m.surface = head;
             m.cylinder(Vec3::new(0.0, 0.25, -0.6), Vec3::new(0.0, 0.3, -0.72), 0.03, 0.0, 4, s, &mut rng, false);
         }
         "knife" => {
             cuboid(&mut m, Vec3::new(-0.015, -0.12, -0.015), Vec3::new(0.015, 0.0, 0.015), s);
+            m.surface = head;
             cuboid(&mut m, Vec3::new(-0.006, 0.0, -0.03), Vec3::new(0.006, 0.18, 0.02), p);
         }
         "bow" => {
@@ -143,15 +150,17 @@ fn held_mesh(shape: &str, p: [f32; 3], s: [f32; 3]) -> MeshBuilder {
                 let pt = |a: f32| Vec3::new(0.0, a.sin() * 0.35, -a.cos() * 0.12);
                 m.cylinder(pt(a0), pt(a1), 0.012, 0.012, 4, p, &mut rng, false);
             }
+            m.surface = Surface::Plain;
             m.cylinder(Vec3::new(0.0, -0.27, -0.07), Vec3::new(0.0, 0.27, -0.07), 0.003, 0.003, 3, s, &mut rng, false);
         }
         "pistol" => {
+            m.surface = Surface::Metal;
             cuboid(&mut m, Vec3::new(-0.025, 0.0, -0.22), Vec3::new(0.025, 0.06, 0.0), p);
             cuboid(&mut m, Vec3::new(-0.022, -0.12, -0.03), Vec3::new(0.022, 0.0, 0.02), s);
         }
-        "rock" => m.blob(Vec3::ZERO, Vec3::new(0.06, 0.05, 0.06), false, 0.2, p, &mut rng, |_, _| None),
-        "plan" => cuboid(&mut m, Vec3::new(-0.1, -0.08, -0.002), Vec3::new(0.1, 0.06, 0.002), p),
-        _ => cuboid(&mut m, Vec3::new(-0.05, -0.05, -0.05), Vec3::new(0.05, 0.05, 0.05), p),
+        "rock" => m.with_surface(Surface::Stone, |m| m.blob(Vec3::ZERO, Vec3::new(0.06, 0.05, 0.06), false, 0.2, p, &mut rng, |_, _| None)),
+        "plan" => m.with_surface(Surface::Plain, |m| cuboid(m, Vec3::new(-0.1, -0.08, -0.002), Vec3::new(0.1, 0.06, 0.002), p)),
+        _ => m.with_surface(Surface::Plain, |m| cuboid(m, Vec3::new(-0.05, -0.05, -0.05), Vec3::new(0.05, 0.05, 0.05), p)),
     }
     m
 }

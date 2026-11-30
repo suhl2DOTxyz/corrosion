@@ -133,6 +133,22 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   crickets (night), waves (near the coast), crackling fires (spatial loops).
 - `cargo run -p corrosion_client --example sound_preview -- out_dir` writes every sound as WAV.
 
+### Phase 7 — Realistic textures ✅
+- Terrain: six photographic CC0 layers from ambientCG (grass, forest floor, sand, rock, snow, mud;
+  1024² colour + 512² normal maps) in texture arrays with full mip chains and 8× anisotropic
+  filtering. `corrosion_world::terrain` writes per-vertex layer weights (biome mix, snow line,
+  cliffs) into UV0/UV1/colour alpha; `terrain.wesl` samples only layers with weight, uses
+  triplanar projection for rock, a rotated second sample against tiling, normal maps on flat
+  ground and wet roughness at the waterline.
+- Objects, buildings, deployables, animals, players and held items: `MeshBuilder` now emits
+  box-projected UVs (metres, model space) and a `Surface` id per triangle (bark, wood, stone,
+  metal, foliage, cloth, hide). `surface.wesl` multiplies vertex colours by mean-normalised
+  photographic detail maps and applies normal maps with a derivative-based tangent frame (no
+  tangent attribute). Wood grain follows each plank's long axis. Fur is a procedural texture.
+- `tools/textures/build_textures.py` regenerates every texture from the ambientCG downloads
+  (grading, normalisation, procedural fur). Textures are embedded in the binary (~3.4 MB).
+- Cost measured in the autotest: ~50–51 FPS avg vs ~52–56 before (busy machine, debug build).
+
 ### Multiplayer hosting ✅
 - "Friends can join" setting hosts the single-player world on UDP 28015 (LAN, port forwarding
   or playit.gg); admin commands are off while hosting. EOS planned behind a feature flag
@@ -168,8 +184,8 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 - No explosives yet; raiding stone/metal by melee is deliberately very slow.
 - Each building piece is its own entity (batched by Bevy); very large bases may need merged meshes.
 - No tool cupboard / team authorisation UI yet: only the building's creator is an owner.
-- Ground uses one tiling detail texture; a proper terrain shader is planned (Phase 7).
-- Sky is a flat colour (no gradient/sky dome); no audio yet (Phase 7).
+- Models are still low-poly (now textured); trees use leaf-textured blobs, not alpha cards.
+- Sky is a flat colour (no gradient/sky dome); water is a plain glossy plane.
 - Remote players have no name tags or held-item models yet.
 - Server logs printed before the log plugin starts (world load messages) are not shown.
 
@@ -177,7 +193,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 1. EOS transport behind the `eos` feature once the maintainer has downloaded the SDK and created
    a product (see `docs/EOS.md`).
-2. Realistic terrain textures (CC0 PBR texture splatting), then weather (rain, fog, wind) and sky.
+2. Weather (rain, fog, wind), sky dome and better water.
 4. World content: roads, ruins, abandoned buildings; server browser (Cloudflare Workers list).
 5. Release build + performance pass on an idle machine.
 

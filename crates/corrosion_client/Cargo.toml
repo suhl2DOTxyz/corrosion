@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bevy = { workspace = true, features = ["3d", "ui", "audio", "wav"] }
+bevy = { workspace = true, features = ["3d", "ui", "audio", "wav", "jpeg"] }
 corrosion_shared.workspace = true
 corrosion_world.workspace = true
 corrosion_gameplay.workspace = true

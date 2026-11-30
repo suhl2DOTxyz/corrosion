@@ -10,12 +10,15 @@ use std::sync::Arc;
 use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
+use bevy::render::render_resource::AsBindGroup;
+use bevy::shader::ShaderRef;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use corrosion_shared::{CHUNK_SIZE, ChunkCoord};
 
 use crate::AppState;
-use crate::models::{MeshBuilder, ModelLibrary};
+use crate::models::{MeshBuilder, ModelLibrary, Surface};
 use crate::settings::{ClientSettings, Quality};
 use crate::terrain::StreamingAnchor;
 use crate::world::{GameWorld, RemovedObjects};
@@ -24,7 +27,9 @@ pub struct ObjectRenderPlugin;
 
 impl Plugin for ObjectRenderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup_models)
+        bevy::asset::embedded_asset!(app, "shaders/surface.wesl");
+        app.add_plugins(MaterialPlugin::<ObjectMat>::default())
+            .add_systems(Startup, setup_models)
             .add_systems(OnEnter(AppState::InGame), reset)
             .add_systems(OnExit(AppState::InGame), reset)
             .add_systems(Update, (schedule, receive).chain().run_if(in_state(AppState::InGame)));
@@ -34,8 +39,49 @@ impl Plugin for ObjectRenderPlugin {
 #[derive(Resource, Clone)]
 pub struct Models(pub Arc<ModelLibrary>);
 
+/// Photographic detail and normal maps for `Surface`s (see `surface.wesl`).
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
+pub struct SurfaceExtension {
+    #[texture(100, dimension = "2d_array")]
+    #[sampler(101)]
+    pub detail: Handle<Image>,
+    #[texture(102, dimension = "2d_array")]
+    #[sampler(103)]
+    pub normals: Handle<Image>,
+}
+
+impl MaterialExtension for SurfaceExtension {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://corrosion_client/shaders/surface.wesl".into()
+    }
+}
+
+/// The shared material of every procedurally modelled mesh.
+pub type ObjectMat = ExtendedMaterial<StandardMaterial, SurfaceExtension>;
+
 #[derive(Resource, Clone)]
-pub struct ObjectMaterial(pub Handle<StandardMaterial>);
+pub struct ObjectMaterial(pub Handle<ObjectMat>);
+
+/// CC0 textures from ambientCG (see CREDITS.md), in `Surface::TEXTURED` order.
+const SURFACE_DETAIL: [&[u8]; 7] = [
+    include_bytes!("../../../assets/textures/surfaces/bark_detail.jpg"),
+    include_bytes!("../../../assets/textures/surfaces/wood_detail.jpg"),
+    include_bytes!("../../../assets/textures/surfaces/stone_detail.jpg"),
+    include_bytes!("../../../assets/textures/surfaces/metal_detail.jpg"),
+    include_bytes!("../../../assets/textures/surfaces/foliage_detail.jpg"),
+    include_bytes!("../../../assets/textures/surfaces/cloth_detail.jpg"),
+    include_bytes!("../../../assets/textures/surfaces/hide_detail.jpg"),
+];
+const SURFACE_NORMAL: [&[u8]; 7] = [
+    include_bytes!("../../../assets/textures/surfaces/bark_normal.jpg"),
+    include_bytes!("../../../assets/textures/surfaces/wood_normal.jpg"),
+    include_bytes!("../../../assets/textures/surfaces/stone_normal.jpg"),
+    include_bytes!("../../../assets/textures/surfaces/metal_normal.jpg"),
+    include_bytes!("../../../assets/textures/surfaces/foliage_normal.jpg"),
+    include_bytes!("../../../assets/textures/surfaces/cloth_normal.jpg"),
+    include_bytes!("../../../assets/textures/surfaces/hide_normal.jpg"),
+];
+const _: () = assert!(Surface::TEXTURED.len() == SURFACE_DETAIL.len());
 
 struct Loaded {
     entity: Option<Entity>,
@@ -56,16 +102,18 @@ impl ObjectStreamer {
     }
 }
 
-fn setup_models(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
+fn setup_models(mut commands: Commands, mut materials: ResMut<Assets<ObjectMat>>, mut images: ResMut<Assets<Image>>) {
     let started = std::time::Instant::now();
     let lib = ModelLibrary::build();
     info!("Built object model library in {:?}", started.elapsed());
     commands.insert_resource(Models(Arc::new(lib)));
-    commands.insert_resource(ObjectMaterial(materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.88,
-        reflectance: 0.12,
-        ..default()
+    let started = std::time::Instant::now();
+    let detail = crate::terrain::build_texture_array(&SURFACE_DETAIL, true).expect("embedded surface detail maps are valid");
+    let normals = crate::terrain::build_texture_array(&SURFACE_NORMAL, false).expect("embedded surface normal maps are valid");
+    info!("Built surface texture arrays in {:?}", started.elapsed());
+    commands.insert_resource(ObjectMaterial(materials.add(ExtendedMaterial {
+        base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.88, reflectance: 0.12, ..default() },
+        extension: SurfaceExtension { detail: images.add(detail), normals: images.add(normals) },
     })));
 }
 
@@ -218,5 +266,28 @@ pub fn to_mesh(m: MeshBuilder) -> Mesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.positions)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.normals)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, m.colors)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, m.uvs)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, m.surfaces)
         .with_inserted_indices(Indices::U32(m.indices))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn surface_textures_decode() {
+        let d = crate::terrain::build_texture_array(&SURFACE_DETAIL, true).unwrap();
+        assert_eq!(d.texture_descriptor.size.depth_or_array_layers, Surface::TEXTURED.len() as u32);
+        let n = crate::terrain::build_texture_array(&SURFACE_NORMAL, false).unwrap();
+        assert_eq!(n.texture_descriptor.size.width, d.texture_descriptor.size.width);
+    }
+
+    #[test]
+    fn meshes_carry_surface_attributes() {
+        let lib = ModelLibrary::build();
+        let mesh = to_mesh(lib.get(corrosion_world::objects::ObjectKind::PineTree, 0, 0).clone());
+        assert!(mesh.attribute(Mesh::ATTRIBUTE_UV_0).is_some());
+        assert!(mesh.attribute(Mesh::ATTRIBUTE_UV_1).is_some());
+    }
 }
