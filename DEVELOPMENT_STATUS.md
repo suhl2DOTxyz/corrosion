@@ -167,6 +167,10 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   birds and crickets fall quiet in the rain. Overcast dims the sun and flattens the light;
   fog and rain pull the distance fog in (down to ~45 m in thick fog).
 - Autotest: storm, wetness, lightning, fog, sunset, night sky and snowfall checks + screenshots.
+- Sea (`water.rs` + `water.wesl`, ExtendedMaterial so PBR glints, shadows and fog still apply):
+  four deep-water swell waves (dispersion-correct speeds) leaning with the wind plus two
+  drifting noise ripple layers, Fresnel opacity, sky reflection from the sky dome colours,
+  choppier and duller in storms, waves fade with distance to avoid shimmer.
 - Measured in the autotest: ~46–48 FPS avg (includes a heavy storm; busy machine, debug build).
 
 ### Multiplayer hosting ✅
@@ -217,7 +221,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 - Each building piece is its own entity (batched by Bevy); very large bases may need merged meshes.
 - No tool cupboard / team authorisation UI yet: only the building's creator is an owner.
 - Models are still low-poly (now textured); trees use leaf-textured blobs, not alpha cards.
-- Water is still a plain glossy plane (no waves or reflections of the sky).
+- No shoreline foam or underwater caustics yet; reflections show the sky only (not terrain).
 - Remote players have no name tags or held-item models yet.
 - Server logs printed before the log plugin starts (world load messages) are not shown.
 
@@ -225,7 +229,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 1. Fill in EOS credentials (`corrosion --eos-setup`, `docs/EOS.md`) and test a live session
    between two machines.
-2. Better water (waves, sky reflection), wind-swayed vegetation.
+2. Wind-swayed vegetation.
 4. World content: roads, ruins, abandoned buildings; server browser (Cloudflare Workers list).
 5. Release build + performance pass on an idle machine.
 

@@ -35,6 +35,7 @@ pub mod structures;
 pub mod terrain;
 pub mod ui;
 pub mod viewmodel;
+pub mod water;
 pub mod weather;
 pub mod world;
 
@@ -122,6 +123,7 @@ pub fn run() {
             audio::AudioPlugin,
             weather::WeatherPlugin,
             sky::SkyPlugin,
+            water::WaterPlugin,
         ))
         .add_systems(OnEnter(AppState::InGame), spawn_local_player)
         .init_resource::<QuitAfterMenu>()

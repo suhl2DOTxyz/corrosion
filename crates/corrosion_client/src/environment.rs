@@ -2,7 +2,7 @@
 //! applied here (shadows, anti-aliasing, view distance).
 
 use bevy::anti_alias::fxaa::Fxaa;
-use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster};
+use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap};
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use bevy::render::view::Msaa;
@@ -72,13 +72,8 @@ pub struct ViewSun;
 #[derive(Component)]
 pub struct WaterSurface;
 
-#[derive(Resource, Clone)]
-pub struct WaterMaterial(pub Handle<StandardMaterial>);
-
 fn spawn_environment(
     mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     settings: Res<ClientSettings>,
 ) {
     let g = &settings.graphics;
@@ -135,23 +130,7 @@ fn spawn_environment(
         Name::new("Moon"),
     ));
 
-    let water_mat = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.07, 0.22, 0.26, 0.78),
-        alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.06,
-        reflectance: 0.6,
-        ..default()
-    });
-    commands.insert_resource(WaterMaterial(water_mat.clone()));
-    commands.spawn((
-        WaterSurface,
-        Mesh3d(meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(4000.0)))),
-        MeshMaterial3d(water_mat),
-        Transform::from_xyz(0.0, WATER_LEVEL, 0.0),
-        NotShadowCaster,
-        DespawnOnExit(AppState::InGame),
-        Name::new("Sea"),
-    ));
+    // The sea is spawned by `water::WaterPlugin`.
 }
 
 fn restore_menu_clear_color(mut clear: ResMut<ClearColor>) {
