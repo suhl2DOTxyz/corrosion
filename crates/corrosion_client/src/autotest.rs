@@ -622,7 +622,11 @@ fn drive(
                 at.check(w.rain > 0.6 && w.clouds > 0.8 && weather.falling() > 0.5, "storm weather reaches the client and rain falls");
                 shot(&mut at, "storm");
             }
-            if once(&mut at, 2, 9.5) {
+            if once(&mut at, 7, 9.6) {
+                // A second frame of the storm: vegetation should have moved in the wind.
+                shot(&mut at, "storm_wind");
+            }
+            if once(&mut at, 2, 9.7) {
                 info!("AUTOTEST wetness {:.3}", local.vitals.wetness);
                 at.check(local.vitals.wetness > 0.01, "rain soaks the player (server survival model)");
                 chat(&mut client, "/weather fog");

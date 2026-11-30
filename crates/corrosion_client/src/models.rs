@@ -50,7 +50,7 @@ pub struct MeshBuilder {
     pub colors: Vec<[f32; 4]>,
     /// Box-projected texture coordinates in metres.
     pub uvs: Vec<[f32; 2]>,
-    /// x: `Surface` as a float.
+    /// x: `Surface` as a float, y: wind sway weight (0 = rigid).
     pub surfaces: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
     /// Surface for subsequently added triangles.
@@ -214,7 +214,8 @@ impl MeshBuilder {
         self.colors.extend(other.colors.iter().map(|c| [c[0] * tint[0], c[1] * tint[1], c[2] * tint[2], c[3]]));
         // Texture coordinates stay in model space, so textures move with objects.
         self.uvs.extend(other.uvs.iter().map(|uv| [uv[0] * scale, uv[1] * scale]));
-        self.surfaces.extend_from_slice(&other.surfaces);
+        // Sway weights grow with height, so scaled-up trees bend a little more.
+        self.surfaces.extend(other.surfaces.iter().map(|s| [s[0], s[1] * scale]));
         self.indices.extend(other.indices.iter().map(|i| i + base));
     }
 }
@@ -499,7 +500,19 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
         }
     }
     let _ = PI;
+    // Trees and plants bend in the wind: more the higher a vertex is, so trunk
+    // and canopy move together. Rocks stay rigid.
+    if kind.class() != corrosion_world::objects::ObjectClass::Rock {
+        for (s, p) in m.surfaces.iter_mut().zip(&m.positions) {
+            s[1] = sway_weight(p[1]);
+        }
+    }
     m
+}
+
+/// Wind sway weight for a vertex `height` metres above the model's base.
+pub fn sway_weight(height: f32) -> f32 {
+    height.max(0.0).powf(1.5) * 0.05
 }
 
 /// Per-instance colour variation so neighbouring objects of one kind differ.
@@ -583,6 +596,16 @@ mod tests {
         assert!(has(Surface::Bark) && has(Surface::Foliage));
         let rock = build_model(ObjectKind::Boulder, 0, 0);
         assert!(rock.surfaces.iter().all(|v| v[0] == Surface::Stone as u8 as f32));
+    }
+
+    #[test]
+    fn vegetation_sways_and_rocks_do_not() {
+        let tree = build_model(ObjectKind::PineTree, 0, 0);
+        let base = tree.surfaces.iter().zip(&tree.positions).filter(|(_, p)| p[1] < 0.1).map(|(s, _)| s[1]).fold(0.0f32, f32::max);
+        let top = tree.surfaces.iter().map(|s| s[1]).fold(0.0f32, f32::max);
+        assert!(base < 0.01 && top > 1.0, "base {base} top {top}");
+        let rock = build_model(ObjectKind::Boulder, 0, 0);
+        assert!(rock.surfaces.iter().all(|s| s[1] == 0.0));
     }
 
     #[test]

@@ -357,17 +357,22 @@ fn wet_surfaces(
     objects: Option<Res<crate::objects::ObjectMaterial>>,
     mut terrain_mats: ResMut<Assets<crate::terrain::TerrainMaterialType>>,
     mut object_mats: ResMut<Assets<crate::objects::ObjectMat>>,
-    mut applied: Local<Option<(f32, f32)>>,
+    mut applied: Local<Option<(f32, f32, f32, f32)>>,
 ) {
     let wet = (state.wetness * 50.0).round() / 50.0;
     let detail = if settings.graphics.quality == Quality::Low { 0.0 } else { 1.0 };
-    if let Some((w, d)) = *applied
+    // Always a little breeze; storms bend trees hard.
+    let wind = (state.current.wind / 14.0).clamp(0.08, 1.0);
+    let dir = state.current.wind_dir;
+    if let Some((w, d, s, a)) = *applied
         && (wet - w).abs() < 0.01
         && d == detail
+        && (wind - s).abs() < 0.02
+        && (dir - a).abs() < 0.03
     {
         return;
     }
-    *applied = Some((wet, detail));
+    *applied = Some((wet, detail, wind, dir));
     if let Some(t) = terrain
         && let Some(mut m) = terrain_mats.get_mut(&t.0)
     {
@@ -379,6 +384,8 @@ fn wet_surfaces(
     {
         m.extension.params.x = wet;
         m.extension.params.y = detail;
+        m.extension.params.z = wind;
+        m.extension.params.w = dir;
     }
 }
 

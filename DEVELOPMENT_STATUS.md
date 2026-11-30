@@ -167,6 +167,10 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   birds and crickets fall quiet in the rain. Overcast dims the sun and flattens the light;
   fog and rain pull the distance fog in (down to ~45 m in thick fog).
 - Autotest: storm, wetness, lightning, fog, sunset, night sky and snowfall checks + screenshots.
+- Wind sway (`sway.wesl`, the object material's vertex shader): trees and plants bend with
+  height-based weights (UV1.y), leaves flutter, grass tips sway; amplitude and direction follow
+  the weather's wind (gentle breeze to storms). Shadows stay still (default shadow vertex shader).
+  Verified by diffing two storm frames 0.6 s apart (canopy and grass move, ground does not).
 - Sea (`water.rs` + `water.wesl`, ExtendedMaterial so PBR glints, shadows and fog still apply):
   four deep-water swell waves (dispersion-correct speeds) leaning with the wind plus two
   drifting noise ripple layers, Fresnel opacity, sky reflection from the sky dome colours,
@@ -236,7 +240,6 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 1. Fill in EOS credentials (`corrosion --eos-setup`, `docs/EOS.md`) and test a live session
    between two machines.
-2. Wind-swayed vegetation.
 4. World content: roads, ruins, abandoned buildings; server browser (Cloudflare Workers list).
 5. Release build + performance pass on an idle machine.
 

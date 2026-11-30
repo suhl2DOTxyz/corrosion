@@ -72,6 +72,8 @@ fn build_grass(wg: &WorldGen, coord: ChunkCoord, blocked: &[(Vec2, f32)]) -> Opt
     let mut pos: Vec<[f32; 3]> = Vec::new();
     let mut nor: Vec<[f32; 3]> = Vec::new();
     let mut col: Vec<[f32; 4]> = Vec::new();
+    // Plain surface; blade tips sway in the wind (see shaders/sway.wesl).
+    let mut sway: Vec<[f32; 2]> = Vec::new();
     let spacing = 0.8;
     let cells = (CHUNK_SIZE / spacing) as i32;
     for cz in 0..cells {
@@ -110,10 +112,11 @@ fn build_grass(wg: &WorldGen, coord: ChunkCoord, blocked: &[(Vec2, f32)]) -> Opt
                 let p1 = [x - origin.x + dx, y, z - origin.y + dz];
                 let p2 = [x - origin.x + lean.x, y + h, z - origin.y + lean.y];
                 // Upward-facing normals light grass like the ground beneath it.
-                for (p, c) in [(p0, lin(base, k)), (p1, lin(base, k)), (p2, lin(tip, k))] {
+                for (p, c, w) in [(p0, lin(base, k), 0.0), (p1, lin(base, k), 0.0), (p2, lin(tip, k), 0.5 + h)] {
                     pos.push(p);
                     nor.push([n.x, n.y, n.z]);
                     col.push(c);
+                    sway.push([0.0, w]);
                 }
             }
         }
@@ -132,6 +135,9 @@ fn build_grass(wg: &WorldGen, coord: ChunkCoord, blocked: &[(Vec2, f32)]) -> Opt
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nor)
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+            // Bevy's standard material code expects UV_0 whenever UV_1 exists.
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0f32, 0.0]; sway.len()])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, sway)
             .with_inserted_indices(Indices::U32(idx)),
     )
 }

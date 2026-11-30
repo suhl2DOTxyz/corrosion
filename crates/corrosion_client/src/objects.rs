@@ -28,6 +28,7 @@ pub struct ObjectRenderPlugin;
 impl Plugin for ObjectRenderPlugin {
     fn build(&self, app: &mut App) {
         bevy::asset::embedded_asset!(app, "shaders/surface.wesl");
+        bevy::asset::embedded_asset!(app, "shaders/sway.wesl");
         app.add_plugins(MaterialPlugin::<ObjectMat>::default())
             .add_systems(Startup, setup_models)
             .add_systems(OnEnter(AppState::InGame), reset)
@@ -48,7 +49,7 @@ pub struct SurfaceExtension {
     #[texture(102, dimension = "2d_array")]
     #[sampler(103)]
     pub normals: Handle<Image>,
-    /// x: rain wetness 0..1.
+    /// x: rain wetness 0..1, y: normal maps on, z: wind strength 0..1, w: wind direction.
     #[uniform(104)]
     pub params: Vec4,
 }
@@ -56,6 +57,11 @@ pub struct SurfaceExtension {
 impl MaterialExtension for SurfaceExtension {
     fn fragment_shader() -> ShaderRef {
         "embedded://corrosion_client/shaders/surface.wesl".into()
+    }
+
+    /// Wind sway for vegetation (shadows stay still: the shadow pass uses the default vertex shader).
+    fn vertex_shader() -> ShaderRef {
+        "embedded://corrosion_client/shaders/sway.wesl".into()
     }
 }
 
