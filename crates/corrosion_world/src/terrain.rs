@@ -222,9 +222,16 @@ fn ground_layers(wg: &WorldGen, x: f32, z: f32, h: f32, normal_y: f32, blur: f32
         lerp_to(&mut w, LAYER_SNOW, snow);
     }
     // Trampled dirt around ruins.
-    let dirt = wg.ruins().dirt(x, z);
+    let ruins = wg.ruins();
+    let dirt = ruins.dirt(x, z);
     if dirt > 0.0 {
         lerp_to(&mut w, LAYER_MUD, dirt * 0.7);
+    }
+    // Worn dirt roads: packed mud with sandy wheel ruts.
+    let wear = ruins.roads.wear(x, z);
+    if wear > 0.0 {
+        lerp_to(&mut w, LAYER_MUD, wear * 0.75);
+        lerp_to(&mut w, LAYER_SAND, wear * 0.2);
     }
     // Exposed rock on steep slopes (snow does not stick to cliffs either).
     let cliff = smoothstep(0.82, 0.68, normal_y);

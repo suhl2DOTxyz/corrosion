@@ -213,6 +213,10 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - Scavengers (`Species::Scavenger`, hostile, leash 45 m, roam ≤ 9 m) at every guard post,
   replaced 5 min after death; melee damage; they drop a loot bag instead of a corpse.
 - Animals now step onto floors/slabs and steer around walls and trees instead of stopping.
+- Dirt roads (`corrosion_world::roads`): minimum spanning tree over the ruins, each link routed
+  with A* on a 16 m grid (no water, slope-penalised), Chaikin-smoothed, indexed in a 32 m grid;
+  painted as packed dirt with sandy ruts, kept clear of trees, rocks and grass. Default map:
+  10 ruins, 9 roads, ~3.8 km, generated in ~50 ms. `worldmap` example draws ruins and roads.
 - Tests: ruins deterministic/spread/dry; loot uses real items; scavengers leash home;
   integration test (every crate spot stocked, crate opens with loot, guards replicated and
   attack); autotest visits a ruin and checks crates and guards.

@@ -86,10 +86,11 @@ impl Ruin {
     }
 }
 
-/// Every ruin of a world.
+/// Every ruin of a world, and the dirt roads between them.
 #[derive(Clone, Debug, Default)]
 pub struct Ruins {
     pub sites: Vec<Ruin>,
+    pub roads: crate::roads::Roads,
 }
 
 /// Rotates a local XZ offset by quarter turns (exact).
@@ -267,7 +268,14 @@ impl Ruins {
             let Builder { pieces, crates, guards, .. } = b;
             sites.push(Ruin { index: sites.len() as u32, kind, center, turns, pieces, crates, guards });
         }
-        Ruins { sites }
+        let centers: Vec<Vec3> = sites.iter().map(|s| s.center).collect();
+        let roads = crate::roads::Roads::generate(wg, &centers);
+        Ruins { sites, roads }
+    }
+
+    /// True where a road or ruin keeps trees, rocks and grass away.
+    pub fn clear_ground(&self, x: f32, z: f32) -> bool {
+        self.site_at(x, z).is_some() || self.roads.distance(x, z) < crate::roads::ROAD_HALF_WIDTH * 1.4
     }
 
     /// Appends the boxes overlapping `[min, max]`.

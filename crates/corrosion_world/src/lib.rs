@@ -12,6 +12,7 @@ pub mod collision;
 pub mod generator;
 pub mod noise;
 pub mod objects;
+pub mod roads;
 pub mod ruins;
 pub mod store;
 pub mod terrain;

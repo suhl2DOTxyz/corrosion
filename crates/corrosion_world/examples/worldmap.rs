@@ -37,6 +37,33 @@ fn main() {
             }
         }
     }
+    // Roads (brown) and ruins (red squares).
+    let started = std::time::Instant::now();
+    let ruins = wg.ruins();
+    println!("ruins and roads generated in {:?}", started.elapsed());
+    let mut plot = |wx: f32, wz: f32, rgb: [u8; 3]| {
+        let (x, y) = ((wx / scale) as usize, (wz / scale) as usize);
+        if x < px && y < px {
+            img[(y * px + x) * 3..(y * px + x) * 3 + 3].copy_from_slice(&rgb);
+        }
+    };
+    for path in &ruins.roads.paths {
+        for w in path.windows(2) {
+            let steps = (w[0].distance(w[1]) / (scale * 0.5)).ceil() as usize;
+            for k in 0..=steps {
+                let p = w[0].lerp(w[1], k as f32 / steps.max(1) as f32);
+                plot(p.x, p.z, [120, 80, 40]);
+            }
+        }
+    }
+    for r in &ruins.sites {
+        for dx in -3..=3 {
+            for dz in -3..=3 {
+                plot(r.center.x + dx as f32 * scale, r.center.z + dz as f32 * scale, [200, 30, 30]);
+            }
+        }
+    }
+    println!("{} ruins, {} roads, {:.0} m of road", ruins.sites.len(), ruins.roads.paths.len(), ruins.roads.length());
     let spawn = wg.find_spawn_point(0);
     let mut f = std::fs::File::create(&out).expect("create output");
     write!(f, "P6\n{px} {px}\n255\n").unwrap();
