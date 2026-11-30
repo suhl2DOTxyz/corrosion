@@ -131,6 +131,7 @@ The script only writes to `~/.local/share/applications` and `~/.local/share/icon
 | Left mouse | Swing tool / gather |
 | E | Interact: pick up, gather plants, drink water |
 | Tab | Inventory and crafting |
+| M | Island map |
 | 1-6 / mouse wheel | Select hotbar slot |
 | G | Drop held item |
 | R | Reload |

@@ -95,9 +95,8 @@ pub fn render_map(wg: &WorldGen, px: usize) -> Vec<u8> {
     img
 }
 
-fn start_render(mut map: ResMut<MapImage>, world: Option<Res<GameWorld>>) {
-    map.image = None;
-    let Some(world) = world else { return };
+/// Renders the map on a background thread; `finish_render` picks it up.
+fn spawn_render(map: &mut MapImage, world: &GameWorld) {
     let generator = Arc::clone(&world.generator);
     let slot = Arc::new(Mutex::new(None));
     map.pending = Some(Arc::clone(&slot));
@@ -109,18 +108,21 @@ fn start_render(mut map: ResMut<MapImage>, world: Option<Res<GameWorld>>) {
     });
 }
 
+fn start_render(mut map: ResMut<MapImage>, world: Option<Res<GameWorld>>) {
+    map.image = None;
+    map.pending = None;
+    if let Some(world) = world {
+        spawn_render(&mut map, &world);
+    }
+}
+
 fn finish_render(mut map: ResMut<MapImage>, mut images: ResMut<Assets<Image>>, world: Option<Res<GameWorld>>) {
-    if map.image.is_none() && map.pending.is_none() && world.is_some() {
+    if map.image.is_none()
+        && map.pending.is_none()
+        && let Some(world) = world
+    {
         // The world arrived after we entered the game: render now.
-        let generator = Arc::clone(&world.as_ref().unwrap().generator);
-        let slot = Arc::new(Mutex::new(None));
-        map.pending = Some(Arc::clone(&slot));
-        std::thread::spawn(move || {
-            let pixels = render_map(&generator, MAP_PX);
-            if let Ok(mut s) = slot.lock() {
-                *s = Some(pixels);
-            }
-        });
+        spawn_render(&mut map, &world);
         return;
     }
     let Some(slot) = map.pending.as_ref() else { return };
