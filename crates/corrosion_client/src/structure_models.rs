@@ -297,6 +297,18 @@ pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
             m.blob(Vec3::new(0.0, 0.2, 0.0), Vec3::new(0.35, 0.22, 0.3), true, 0.15, [0.38, 0.3, 0.22], &mut rng, |_, _| None);
             m.cylinder(Vec3::Y * 0.38, Vec3::Y * 0.5, 0.08, 0.04, 5, [0.3, 0.24, 0.18], &mut rng, true);
         }
+        DeployableKind::LootCrate => {
+            // A battered military crate: olive-painted planks, metal corners and bands.
+            let olive = [0.33, 0.36, 0.24];
+            panel(&mut m, Vec3::new(-0.55, 0.0, -0.4), Vec3::new(0.55, 0.72, 0.4), Tier::Wood, &mut rng, false);
+            m.surface = Surface::Wood;
+            cuboid(&mut m, Vec3::new(-0.57, 0.7, -0.42), Vec3::new(0.57, 0.8, 0.42), olive);
+            m.surface = Surface::Metal;
+            for x in [-0.52, 0.52] {
+                cuboid(&mut m, Vec3::new(x - 0.05, 0.0, -0.43), Vec3::new(x + 0.05, 0.82, 0.43), [0.34, 0.33, 0.32]);
+            }
+            cuboid(&mut m, Vec3::new(-0.12, 0.35, -0.44), Vec3::new(0.12, 0.5, -0.4), [0.55, 0.5, 0.4]);
+        }
         DeployableKind::WoodenDoor | DeployableKind::MetalDoor => {
             let tier = if kind == DeployableKind::WoodenDoor { Tier::Wood } else { Tier::Metal };
             // Hinged at local x = -0.6.

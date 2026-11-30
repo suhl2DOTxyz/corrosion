@@ -22,10 +22,12 @@ pub enum DeployableKind {
     MetalDoor,
     /// Holds a dead player's belongings; not placeable.
     LootBag,
+    /// World-owned crate in a ruin; refilled by the server, indestructible.
+    LootCrate,
 }
 
 impl DeployableKind {
-    pub const ALL: [DeployableKind; 8] = [
+    pub const ALL: [DeployableKind; 9] = [
         DeployableKind::StorageBox,
         DeployableKind::Workbench,
         DeployableKind::Campfire,
@@ -34,6 +36,7 @@ impl DeployableKind {
         DeployableKind::WoodenDoor,
         DeployableKind::MetalDoor,
         DeployableKind::LootBag,
+        DeployableKind::LootCrate,
     ];
 
     /// The item that places this deployable (matches `deploys` in items.ron).
@@ -47,12 +50,18 @@ impl DeployableKind {
             DeployableKind::WoodenDoor => "wooden_door",
             DeployableKind::MetalDoor => "metal_door",
             DeployableKind::LootBag => "loot_bag",
+            DeployableKind::LootCrate => "loot_crate",
         }
     }
 
     /// True for kinds that are placed from an item.
     pub fn placeable(self) -> bool {
-        self != DeployableKind::LootBag
+        !matches!(self, DeployableKind::LootBag | DeployableKind::LootCrate)
+    }
+
+    /// World objects nobody can damage or destroy.
+    pub fn indestructible(self) -> bool {
+        self == DeployableKind::LootCrate
     }
 
     pub fn from_item(id: &str) -> Option<Self> {
@@ -69,6 +78,7 @@ impl DeployableKind {
             DeployableKind::WoodenDoor => "Wooden Door",
             DeployableKind::MetalDoor => "Metal Door",
             DeployableKind::LootBag => "Belongings",
+            DeployableKind::LootCrate => "Crate",
         }
     }
 
@@ -80,6 +90,7 @@ impl DeployableKind {
         match self {
             DeployableKind::StorageBox => 18,
             DeployableKind::LootBag => 36,
+            DeployableKind::LootCrate => 12,
             DeployableKind::Campfire | DeployableKind::Furnace => 6,
             _ => 0,
         }
@@ -99,6 +110,7 @@ impl DeployableKind {
             DeployableKind::WoodenDoor => 300.0,
             DeployableKind::MetalDoor => 800.0,
             DeployableKind::LootBag => 100.0,
+            DeployableKind::LootCrate => 10_000.0,
         }
     }
 
@@ -112,6 +124,7 @@ impl DeployableKind {
             DeployableKind::SleepingBag => Vec3::new(0.4, 0.08, 1.0),
             DeployableKind::WoodenDoor | DeployableKind::MetalDoor => Vec3::new(0.6, 1.1, 0.05),
             DeployableKind::LootBag => Vec3::new(0.35, 0.2, 0.35),
+            DeployableKind::LootCrate => Vec3::new(0.55, 0.4, 0.4),
         }
     }
 

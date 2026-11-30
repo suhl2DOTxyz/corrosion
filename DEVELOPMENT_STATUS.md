@@ -202,6 +202,21 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   in the client (in-engine screenshot), unicast query from Python. Broadcast discovery could
   not be verified on this machine because ufw drops inbound LAN UDP (documented fix).
 
+### Phase 8 — Ruins, loot crates and scavengers ✅
+- `corrosion_world::ruins`: ~10 deterministic sites per 2 km map (outposts, warehouses,
+  villages) on dry flat land; broken concrete / brick / rusted-metal walls in every collision
+  and ray query; no trees or grass inside; trampled dirt around. Quarter turns only, so
+  layouts are bit-identical on client and server. Client renders one textured mesh per site.
+- Loot crates (`DeployableKind::LootCrate`, world-owned, indestructible) at every crate spot,
+  restocked 10 min after being emptied (`ruin_sites.rs`); loot tables in `gameplay::loot`
+  (warehouses richer; rare weapons and armour).
+- Scavengers (`Species::Scavenger`, hostile, leash 45 m, roam ≤ 9 m) at every guard post,
+  replaced 5 min after death; melee damage; they drop a loot bag instead of a corpse.
+- Animals now step onto floors/slabs and steer around walls and trees instead of stopping.
+- Tests: ruins deterministic/spread/dry; loot uses real items; scavengers leash home;
+  integration test (every crate spot stocked, crate opens with loot, guards replicated and
+  attack); autotest visits a ruin and checks crates and guards.
+
 ### Epic Online Services join codes ✅ (verified live)
 - `crates/corrosion_eos`: SDK loaded at runtime (libloading; nothing proprietary linked),
   hand-written FFI with layouts verified against the real headers, one service thread doing

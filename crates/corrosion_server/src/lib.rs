@@ -12,6 +12,7 @@ pub mod net;
 pub mod persistence;
 pub mod players;
 pub mod query;
+pub mod ruin_sites;
 pub mod state;
 pub mod structures;
 pub mod world;
@@ -60,7 +61,9 @@ impl Plugin for ServerPlugin {
                     .chain(),
             )
             .add_systems(PostUpdate, (players::sync_players, world::replicate).chain().before(RenetSend))
-            .add_systems(Update, query::answer_queries);
+            .add_systems(Update, query::answer_queries)
+            .init_resource::<ruin_sites::RuinSites>()
+            .add_systems(Update, ruin_sites::manage_ruins.after(animals::tick_animals));
     }
 }
 

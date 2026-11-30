@@ -15,6 +15,8 @@ pub enum Species {
     Rabbit,
     Wolf,
     Bear,
+    /// Hostile human guarding a ruin (never spawns naturally).
+    Scavenger,
 }
 
 /// How an animal reacts to players.
@@ -47,10 +49,16 @@ pub struct SpeciesDef {
     pub harvest: &'static [(&'static str, u32)],
     /// Harvest "health" of the corpse.
     pub corpse_health: f32,
+    /// Gives up a chase this far from home (metres).
+    pub leash: f32,
+    /// Wanders between these distances from home.
+    pub roam: (f32, f32),
+    /// Leaves a loot bag instead of a harvestable corpse.
+    pub drops_loot: bool,
 }
 
 impl Species {
-    pub const ALL: [Species; 4] = [Species::Deer, Species::Rabbit, Species::Wolf, Species::Bear];
+    pub const ALL: [Species; 5] = [Species::Deer, Species::Rabbit, Species::Wolf, Species::Bear, Species::Scavenger];
 
     pub fn def(self) -> SpeciesDef {
         match self {
@@ -68,6 +76,9 @@ impl Species {
                 height: 1.5,
                 harvest: &[("raw_meat", 6), ("leather", 6), ("bone_fragments", 15), ("animal_fat", 4)],
                 corpse_health: 80.0,
+                leash: 120.0,
+                roam: (6.0, 28.0),
+                drops_loot: false,
             },
             Species::Rabbit => SpeciesDef {
                 name: "Rabbit",
@@ -83,6 +94,9 @@ impl Species {
                 height: 0.4,
                 harvest: &[("raw_meat", 1), ("leather", 1), ("bone_fragments", 3)],
                 corpse_health: 15.0,
+                leash: 120.0,
+                roam: (6.0, 28.0),
+                drops_loot: false,
             },
             Species::Wolf => SpeciesDef {
                 name: "Wolf",
@@ -98,6 +112,9 @@ impl Species {
                 height: 1.0,
                 harvest: &[("raw_meat", 4), ("leather", 5), ("bone_fragments", 12), ("animal_fat", 3)],
                 corpse_health: 70.0,
+                leash: 120.0,
+                roam: (6.0, 28.0),
+                drops_loot: false,
             },
             Species::Bear => SpeciesDef {
                 name: "Bear",
@@ -113,6 +130,27 @@ impl Species {
                 height: 1.6,
                 harvest: &[("raw_meat", 14), ("leather", 14), ("bone_fragments", 30), ("animal_fat", 12)],
                 corpse_health: 200.0,
+                leash: 120.0,
+                roam: (6.0, 28.0),
+                drops_loot: false,
+            },
+            Species::Scavenger => SpeciesDef {
+                name: "Scavenger",
+                temperament: Temperament::Hostile,
+                health: 140.0,
+                walk_speed: 1.5,
+                run_speed: 5.6,
+                detect_radius: 22.0,
+                attack_damage: 10.0,
+                attack_range: 2.1,
+                attack_cooldown: 1.6,
+                radius: 0.35,
+                height: 1.8,
+                harvest: &[],
+                corpse_health: 1.0,
+                leash: 45.0,
+                roam: (1.5, 9.0),
+                drops_loot: true,
             },
         }
     }
@@ -226,7 +264,7 @@ impl Brain {
                 Intent { heading: flat(away + jitter), speed: def.run_speed, attack: false }
             }
             AiState::Chase => match perception.nearest_player {
-                Some((p, d, _)) if d < def.detect_radius * 2.5 && pos.distance(self.home) < 120.0 => {
+                Some((p, d, _)) if d < def.detect_radius * 2.5 && pos.distance(self.home) < def.leash => {
                     let attack = d <= def.attack_range;
                     let speed = if attack { 0.0 } else { def.run_speed };
                     Intent { heading: flat(p - pos), speed, attack }
@@ -248,7 +286,7 @@ impl Brain {
             AiState::Idle { until } => {
                 if now >= until {
                     let a = rng.range(0.0, std::f32::consts::TAU);
-                    let r = rng.range(6.0, 28.0);
+                    let r = rng.range(def.roam.0, def.roam.1);
                     self.state = AiState::Roam { target: self.home + Vec3::new(a.cos() * r, 0.0, a.sin() * r) };
                 }
                 Intent { heading: Vec3::ZERO, speed: 0.0, attack: false }
@@ -347,10 +385,36 @@ mod tests {
     }
 
     #[test]
-    fn every_species_lives_somewhere() {
+    fn every_wild_species_lives_somewhere() {
         for s in Species::ALL {
+            if s.def().drops_loot {
+                // Scavengers are placed at ruins, never spawned by biome.
+                assert!(Biome::ALL.iter().all(|b| s.biome_weight(*b) == 0.0));
+                continue;
+            }
             assert!(Biome::ALL.iter().any(|b| s.biome_weight(*b) > 0.0), "{s:?} has no habitat");
             assert!(!s.def().harvest.is_empty());
+        }
+    }
+
+    #[test]
+    fn scavengers_guard_their_post() {
+        let home = Vec3::new(100.0, 0.0, 100.0);
+        let mut b = Brain::new(Species::Scavenger, home, 3);
+        // A player close by is attacked.
+        let near = Perception { nearest_player: Some((home + Vec3::X * 10.0, 10.0, false)), attacked_from: None };
+        assert!(b.think(home, &near, 0.0).speed > 0.0);
+        // Lured 50 m from home, it gives up and walks back.
+        let far_pos = home + Vec3::X * 50.0;
+        let lure = Perception { nearest_player: Some((far_pos + Vec3::X * 5.0, 5.0, false)), attacked_from: None };
+        let i = b.think(far_pos, &lure, 1.0);
+        assert!(i.heading.x < 0.0, "heads back towards home");
+        // Wandering stays close to the post.
+        for t in 0..200 {
+            if let AiState::Roam { target } = b.state {
+                assert!(target.distance(home) <= Species::Scavenger.def().roam.1 + 0.01);
+            }
+            b.think(home, &NOBODY, 10.0 + t as f64);
         }
     }
 }

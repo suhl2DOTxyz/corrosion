@@ -39,6 +39,8 @@ struct TestClient {
     pub animals: std::collections::HashMap<u32, (corrosion_gameplay::ai::Species, Vec3)>,
     pub corpses: std::collections::HashMap<u32, Vec3>,
     pub entity_kinds: std::collections::HashMap<u32, EntityKind>,
+    pub opened: bool,
+    pub opened_items: u32,
 }
 
 impl TestClient {
@@ -74,6 +76,8 @@ impl TestClient {
             animals: Default::default(),
             corpses: Default::default(),
             entity_kinds: Default::default(),
+            opened: false,
+            opened_items: 0,
         }
     }
 
@@ -144,6 +148,10 @@ impl TestClient {
                             self.deployables.insert(d.id.0, d);
                         }
                         ServerMessage::Notice(n) => self.notices.push(n),
+                        ServerMessage::ContainerOpened { inventory, .. } => {
+                            self.opened_items = inventory.slots.iter().flatten().map(|s| s.count as u32).sum();
+                            self.opened = true;
+                        }
                         _ => {}
                     }
                 }
@@ -627,6 +635,41 @@ fn server_answers_browser_queries_with_live_player_counts() {
     c.wait_for_welcome();
     let (info, _) = query_blocking(server.addr, Duration::from_secs(3)).expect("still answering");
     assert_eq!(info.players, 1, "player count is live");
+    drop(server);
+    let _ = std::fs::remove_dir_all(save);
+}
+
+/// Ruins hold loot crates and are guarded by hostile scavengers.
+#[test]
+fn ruins_have_stocked_crates_and_hostile_guards() {
+    let save = temp_save("ruins");
+    let mut cfg = config(save.clone());
+    cfg.allow_cheats = true;
+    let server = EmbeddedServer::start(cfg).expect("server starts");
+    let wg = WorldGen::new(WorldSettings { seed: 1337, size: 2048.0 });
+    let ruin = wg.ruins().sites.first().expect("a ruin").clone();
+    let mut c = TestClient::connect(server.addr, "Looter", [0x10; 16]);
+    c.wait_for_welcome();
+    let (spot, _) = ruin.crates[0];
+    c.send(&ClientMessage::Chat(format!("/tp {} {}", spot.x + 1.0, spot.z + 1.0)));
+    c.pump(Duration::from_secs(3));
+    let crate_id = c
+        .deployables
+        .values()
+        .find(|d| d.kind == corrosion_gameplay::deployables::DeployableKind::LootCrate && d.position.distance(spot) < 0.6)
+        .map(|d| d.id)
+        .expect("a loot crate stands at the crate spot");
+    let n_crates = c.deployables.values().filter(|d| d.kind == corrosion_gameplay::deployables::DeployableKind::LootCrate).count();
+    let total_spots: usize = wg.ruins().sites.iter().map(|r| r.crates.len()).sum();
+    assert_eq!(n_crates, total_spots, "every crate spot is stocked");
+    c.send(&ClientMessage::UseDeployable { id: crate_id });
+    c.pump(Duration::from_millis(500));
+    assert!(c.opened && c.opened_items > 0, "the crate opens and holds loot");
+    let scavengers = c.entity_kinds.values().filter(|k| matches!(k, EntityKind::Animal { species: corrosion_gameplay::ai::Species::Scavenger })).count();
+    assert!(scavengers >= ruin.guards.len().min(2), "guards are replicated ({scavengers})");
+    // Standing among them gets you attacked.
+    c.pump(Duration::from_secs(6));
+    assert!(c.damage_taken > 0.0, "scavengers attack");
     drop(server);
     let _ = std::fs::remove_dir_all(save);
 }

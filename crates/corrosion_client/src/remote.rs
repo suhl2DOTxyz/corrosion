@@ -132,6 +132,25 @@ fn animal_parts(species: Species) -> (MeshBuilder, MeshBuilder, [Vec3; 4]) {
             cuboid(&mut leg, Vec3::new(-0.045, -0.48, -0.045), Vec3::new(0.045, 0.0, 0.045), [0.4, 0.39, 0.37]);
             (body, leg, [Vec3::new(-0.1, 0.5, -0.33), Vec3::new(0.1, 0.5, -0.33), Vec3::new(-0.1, 0.5, 0.33), Vec3::new(0.1, 0.5, 0.33)])
         }
+        Species::Scavenger => {
+            // Hooded scavenger in patched burlap with a backpack; limbs are the "legs".
+            let coat = [0.25, 0.25, 0.21];
+            let skin = [0.5, 0.39, 0.32];
+            body.surface = Surface::Cloth;
+            cuboid(&mut body, Vec3::new(-0.23, 0.88, -0.13), Vec3::new(0.23, 1.5, 0.13), coat);
+            cuboid(&mut body, Vec3::new(-0.2, 1.0, 0.13), Vec3::new(0.2, 1.42, 0.3), [0.21, 0.19, 0.15]);
+            body.surface = Surface::Plain;
+            body.blob(Vec3::new(0.0, 1.68, 0.0), Vec3::new(0.14, 0.16, 0.15), true, 0.05, skin, &mut rng, |_, _| None);
+            body.surface = Surface::Cloth;
+            body.blob(Vec3::new(0.0, 1.74, 0.03), Vec3::new(0.17, 0.15, 0.17), false, 0.05, [0.19, 0.18, 0.16], &mut rng, |_, _| None);
+            // A rusty pipe in hand.
+            body.surface = Surface::Metal;
+            body.cylinder(Vec3::new(0.3, 0.75, -0.15), Vec3::new(0.32, 1.25, -0.45), 0.03, 0.03, 5, [0.45, 0.3, 0.2], &mut rng, true);
+            leg.surface = Surface::Cloth;
+            cuboid(&mut leg, Vec3::new(-0.08, -0.82, -0.08), Vec3::new(0.08, 0.0, 0.08), [0.17, 0.17, 0.18]);
+            // "Front legs" are the arms at the shoulders, "back legs" the legs at the hips.
+            (body, leg, [Vec3::new(-0.3, 1.45, 0.0), Vec3::new(0.3, 1.45, 0.0), Vec3::new(-0.11, 0.88, 0.0), Vec3::new(0.11, 0.88, 0.0)])
+        }
         Species::Bear => {
             let c = [0.25, 0.19, 0.14];
             body.blob(Vec3::new(0.0, 0.95, 0.05), Vec3::new(0.48, 0.45, 0.85), true, 0.06, c, &mut rng, |_, _| None);

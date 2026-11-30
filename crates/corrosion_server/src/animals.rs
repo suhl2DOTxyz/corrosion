@@ -49,6 +49,8 @@ fn target_population(species: Species, size: f32) -> usize {
         Species::Rabbit => 30.0,
         Species::Wolf => 16.0,
         Species::Bear => 6.0,
+        // Placed at ruins by `ruin_sites`, never by biome.
+        Species::Scavenger => 0.0,
     };
     (base * (size / 2048.0).powi(2)).round() as usize
 }
@@ -125,6 +127,18 @@ pub fn tick_animals(
     let living: Vec<(Entity, Vec3, bool)> = players.iter().filter(|p| !p.4).map(|(e, _, b, _, _)| (e, b.position, b.crouch > 0.5)).collect();
     for (entity, mut a) in &mut animals {
         let def = a.species.def();
+        if a.health <= 0.0 && def.drops_loot {
+            // Scavengers leave their belongings in a bag.
+            let mut rng = Pcg32::new(splitmix64(a.net_id.0 as u64 ^ state.tick));
+            let items: Vec<corrosion_items::ItemStack> = corrosion_gameplay::loot::scavenger_loot(&mut rng)
+                .into_iter()
+                .filter_map(|(id, n)| state.data.items.id(id).map(|item| corrosion_items::ItemStack::new(item, n)))
+                .collect();
+            let pos = a.position;
+            crate::structures::spawn_loot_bag(&mut state, &mut server, pos, items, "");
+            commands.entity(entity).despawn();
+            continue;
+        }
         if a.health <= 0.0 {
             // Becomes a corpse.
             let net_id = state.alloc_net_id();
@@ -166,7 +180,8 @@ pub fn tick_animals(
                     .get(victim)
                     .map(|(_, _, _, inv, _)| total_protection(inv.inv.worn(&state.data.items).map(|(_, w)| w.protection)))
                     .unwrap_or(0.0);
-                let dmg = character_damage(def.attack_damage, HitZone::Body, protection, DamageKind::Bite);
+                let kind = if a.species == Species::Scavenger { DamageKind::Melee } else { DamageKind::Bite };
+                let dmg = character_damage(def.attack_damage, HitZone::Body, protection, kind);
                 if let Ok(mut v) = vitals.get_mut(victim) {
                     v.0.damage(dmg.amount);
                     v.0.bleeding = v.0.bleeding.max(dmg.bleeding);
@@ -178,29 +193,55 @@ pub fn tick_animals(
                 let _ = ppos;
             }
         }
-        // Move along the intent.
+        // Move along the intent, stepping onto low surfaces and steering
+        // around obstacles (walls, trees, buildings) when the way is blocked.
         if a.intent.speed > 0.0 {
-            let step = a.intent.heading * a.intent.speed * dt;
-            let mut next = a.position + step;
-            let ground = state.generator.ground_height(next.x, next.z);
-            next.y = ground;
             let size = state.generator.size();
-            let in_bounds = next.x > 5.0 && next.z > 5.0 && next.x < size - 5.0 && next.z < size - 5.0;
-            let wet = ground < WATER_LEVEL + 0.3;
-            let steep = (ground - a.position.y) / step.length().max(1e-3) > 1.2;
-            let blocked = state.with_collision(|col| {
-                scratch.clear();
-                let r = def.radius;
-                col.collect_shapes(next - Vec3::new(r, 0.0, r), next + Vec3::new(r, def.height, r), &mut scratch);
-                scratch.iter().any(|s| cylinder_vs_shape(next + Vec3::Y * 0.3, r, def.height - 0.3, 0.0, false, s).is_some_and(|c| c.push.length() > 0.05))
-            });
-            if blocked || wet || steep || !in_bounds {
-                let pos = a.position;
-                a.brain.blocked(pos, now);
-                a.next_think = now;
-            } else {
-                a.position = next;
-                a.yaw = (-a.intent.heading.x).atan2(-a.intent.heading.z);
+            let r = def.radius;
+            let (height, from) = (def.height, a.position);
+            let mut moved = None;
+            for turn in [0.0f32, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9] {
+                let (s, c) = turn.sin_cos();
+                let h = a.intent.heading;
+                let heading = Vec3::new(h.x * c - h.z * s, 0.0, h.x * s + h.z * c);
+                let step = heading * a.intent.speed * dt;
+                let mut next = from + step;
+                let ground = state.generator.ground_height(next.x, next.z);
+                next.y = ground;
+                let in_bounds = next.x > 5.0 && next.z > 5.0 && next.x < size - 5.0 && next.z < size - 5.0;
+                let wet = ground < WATER_LEVEL + 0.3;
+                let steep = (ground - from.y) / step.length().max(1e-3) > 1.2;
+                if wet || steep || !in_bounds {
+                    continue;
+                }
+                let blocked = state.with_collision(|col| {
+                    scratch.clear();
+                    col.collect_shapes(next - Vec3::new(r, 1.0, r), next + Vec3::new(r, height + 0.6, r), &mut scratch);
+                    // Stand on floors and slabs whose top is within a step.
+                    for sh in scratch.iter() {
+                        let (lo, hi) = sh.aabb();
+                        let over = lo.x <= next.x + r * 0.5 && hi.x >= next.x - r * 0.5 && lo.z <= next.z + r * 0.5 && hi.z >= next.z - r * 0.5;
+                        if over && hi.y > next.y && hi.y <= from.y.max(next.y) + 0.45 {
+                            next.y = hi.y;
+                        }
+                    }
+                    scratch.iter().any(|sh| cylinder_vs_shape(next + Vec3::Y * 0.3, r, height - 0.3, 0.0, false, sh).is_some_and(|c| c.push.length() > 0.05))
+                });
+                if !blocked {
+                    moved = Some((next, heading));
+                    break;
+                }
+            }
+            match moved {
+                Some((next, heading)) => {
+                    a.position = next;
+                    a.yaw = (-heading.x).atan2(-heading.z);
+                }
+                None => {
+                    let pos = a.position;
+                    a.brain.blocked(pos, now);
+                    a.next_think = now;
+                }
             }
         } else if a.intent.attack
             && let Some((_, ppos, _, _)) = nearest

@@ -72,6 +72,11 @@ pub fn remove_deployable_pub(state: &mut ServerState, server: &mut RenetServer, 
     remove_deployable(state, server, id);
 }
 
+/// Broadcasts a new or changed deployable (used by the ruin manager).
+pub fn publish_deployable_pub(state: &mut ServerState, server: &mut RenetServer, id: DeployableId) {
+    publish_deployable(state, server, id);
+}
+
 /// Spawns a loot bag holding a dead player's belongings.
 pub fn spawn_loot_bag(state: &mut ServerState, server: &mut RenetServer, position: Vec3, items: Vec<ItemStack>, owner: &str) {
     if items.is_empty() {

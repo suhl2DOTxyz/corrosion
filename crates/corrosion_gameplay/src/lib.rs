@@ -9,6 +9,7 @@ pub mod combat;
 pub mod deployables;
 pub mod environment;
 pub mod gathering;
+pub mod loot;
 pub mod movement;
 pub mod structures;
 pub mod survival;

@@ -352,6 +352,9 @@ pub fn handle_combat(
             }
             Hit::Deployable(id) => {
                 let Some(d) = state.deployables.get_mut(&id) else { continue };
+                if d.kind.indestructible() {
+                    continue;
+                }
                 d.health -= fx.damage * if d.kind.is_door() { structure_multiplier(corrosion_gameplay::building::Tier::Wood, fx.kind) } else { 0.6 };
                 if d.health <= 0.0 {
                     remove_deployable_pub(&mut state, &mut server, id);

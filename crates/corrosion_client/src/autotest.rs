@@ -679,9 +679,20 @@ fn drive(
                     look.yaw = (-to.x).atan2(-to.z);
                     look.pitch = 0.0;
                 }
+                if once(&mut at, 10, 38.5) {
+                    // Before the guards close in.
+                    shot(&mut at, "ruin");
+                }
                 if once(&mut at, 9, 42.0) {
                     at.check(pos.distance(stand) < 6.0, "teleported next to a ruin");
-                    shot(&mut at, "ruin");
+                    let crates = structures
+                        .deployables
+                        .values()
+                        .filter(|d| d.kind == DeployableKind::LootCrate && d.position.distance(center) < 25.0)
+                        .count();
+                    at.check(crates > 0, "loot crates stand in the ruin");
+                    let guards = remote_animals.iter().filter(|a| a.species == corrosion_gameplay::ai::Species::Scavenger).count();
+                    at.check(guards > 0, "scavengers guard the ruin");
                     chat(&mut client, "/weather auto");
                 }
             }
