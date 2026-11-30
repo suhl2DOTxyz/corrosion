@@ -18,10 +18,11 @@ pub enum Action {
     Inventory,
     Reload,
     Drop,
+    Map,
 }
 
 impl Action {
-    pub const ALL: [Action; 11] = [
+    pub const ALL: [Action; 12] = [
         Action::Forward,
         Action::Back,
         Action::Left,
@@ -33,6 +34,7 @@ impl Action {
         Action::Inventory,
         Action::Reload,
         Action::Drop,
+        Action::Map,
     ];
 
     pub fn id(self) -> &'static str {
@@ -48,6 +50,7 @@ impl Action {
             Action::Inventory => "inventory",
             Action::Reload => "reload",
             Action::Drop => "drop",
+            Action::Map => "map",
         }
     }
 
@@ -64,6 +67,7 @@ impl Action {
             Action::Inventory => "Inventory",
             Action::Reload => "Reload",
             Action::Drop => "Drop held item",
+            Action::Map => "Map",
         }
     }
 
@@ -80,6 +84,7 @@ impl Action {
             Action::Inventory => KeyCode::Tab,
             Action::Reload => KeyCode::KeyR,
             Action::Drop => KeyCode::KeyG,
+            Action::Map => KeyCode::KeyM,
         }
     }
 }

@@ -285,7 +285,7 @@ fn toggle_pause(
     if keys.just_pressed(KeyCode::Escape) {
         match state.get() {
             InGameMenu::None => next.set(InGameMenu::Paused),
-            InGameMenu::Paused | InGameMenu::Inventory | InGameMenu::Container | InGameMenu::BuildMenu | InGameMenu::Hammer | InGameMenu::Chat | InGameMenu::Trade => {
+            InGameMenu::Paused | InGameMenu::Inventory | InGameMenu::Container | InGameMenu::BuildMenu | InGameMenu::Hammer | InGameMenu::Chat | InGameMenu::Trade | InGameMenu::Map => {
                 next.set(InGameMenu::None)
             }
             InGameMenu::Dead => {}

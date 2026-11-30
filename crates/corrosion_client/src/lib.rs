@@ -21,6 +21,7 @@ pub mod icons;
 pub mod interaction;
 pub mod inventory_ui;
 pub mod keys;
+pub mod map_ui;
 pub mod menu;
 pub mod models;
 pub mod net;
@@ -76,6 +77,8 @@ pub enum InGameMenu {
     Chat,
     /// Trading with a village trader.
     Trade,
+    /// Looking at the island map.
+    Map,
 }
 
 /// Builds and runs the game client.
@@ -127,7 +130,7 @@ pub fn run() {
             grass::GrassPlugin,
             audio::AudioPlugin,
         ))
-        .add_plugins((weather::WeatherPlugin, sky::SkyPlugin, water::WaterPlugin, browser::BrowserPlugin, ruins_view::RuinsViewPlugin, trade_ui::TradeUiPlugin))
+        .add_plugins((weather::WeatherPlugin, sky::SkyPlugin, water::WaterPlugin, browser::BrowserPlugin, ruins_view::RuinsViewPlugin, trade_ui::TradeUiPlugin, map_ui::MapPlugin))
         .add_systems(OnEnter(AppState::InGame), spawn_local_player)
         .init_resource::<QuitAfterMenu>()
         .add_systems(OnEnter(AppState::MainMenu), (end_session, quit_if_requested).chain().after(net::NetPlugin::end_connection_set()))

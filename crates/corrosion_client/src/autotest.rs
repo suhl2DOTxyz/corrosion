@@ -746,7 +746,18 @@ fn drive(
                     next_menu.set(InGameMenu::None);
                 }
             }
-            if at.timer > 49.5 {
+            // The island map.
+            if once(&mut at, 15, 49.6) {
+                next_menu.set(InGameMenu::Map);
+            }
+            if once(&mut at, 16, 51.0) {
+                at.check(*menu.get() == InGameMenu::Map, "map opens");
+                shot(&mut at, "map");
+            }
+            if once(&mut at, 17, 51.7) {
+                next_menu.set(InGameMenu::None);
+            }
+            if at.timer > 52.2 {
                 next_step(&mut at);
             }
         }

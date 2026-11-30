@@ -34,6 +34,7 @@ headless dedicated server.
 - Ruins (abandoned outposts, rusted warehouses, ruined villages) linked by dirt roads, with
   loot crates that restock, guarded by hostile scavengers who drop their gear
 - Village trading posts with traders who buy and sell for scrap
+- Island map (M) showing roads, ruins, trading posts and where you are
 - Research: study found items at a research table with scrap to learn advanced recipes
   (crossbow, pipe shotgun, scrap pistol, armour, metal doors)
 - First-person controller: walk, sprint, crouch, jump, swim, slopes, steps

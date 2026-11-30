@@ -264,6 +264,9 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   a test ensures no offer pair can be traded for profit). Protocol v6.
 - Server validates distance (5 m), payment and inventory room; integration test buys
   bandages, checks the trader cannot be hurt and that distant customers are refused.
+- Island map (M, rebindable): rendered once per world on a background thread (shaded biomes,
+  water depth, roads, red hostile ruins, green trading posts) with a live player marker.
+  Test checks sea/land colours and that every ruin is marked; autotest opens it.
 - Autotest walks up to a trader and opens the trade screen. It now picks a level base site
   clear of ruins and roads (the biome changes had moved it onto a slope, making the base
   step flaky) and heals after the scavenger ruin. Client logs server notices.
