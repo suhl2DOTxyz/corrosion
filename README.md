@@ -30,8 +30,10 @@ headless dedicated server.
 - Combat: melee and ranged weapons (bow, pistol) with server-simulated projectiles,
   hit zones, armour, bleeding, raiding, loot bags on death
 - Wildlife: deer, rabbits, wolves and bears with AI; hunt and butcher them for food and leather
-- Ruins (abandoned outposts, rusted warehouses, ruined villages) with loot crates that restock,
-  guarded by hostile scavengers who drop their gear
+- Ruins (abandoned outposts, rusted warehouses, ruined villages) linked by dirt roads, with
+  loot crates that restock, guarded by hostile scavengers who drop their gear
+- Research: study found items at a research table with scrap to learn advanced recipes
+  (crossbow, pipe shotgun, scrap pistol, armour, metal doors)
 - First-person controller: walk, sprint, crouch, jump, swim, slopes, steps
 - Photographic CC0 terrain and surface textures (terrain splatting, bark, wood grain, stone,
   rusty metal, foliage, fabric, fur) with normal maps

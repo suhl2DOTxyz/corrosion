@@ -2,6 +2,8 @@
 //
 // station: Hand (craft anywhere) | Workbench (stand near a workbench)
 // unlock:  Default (known from the start) | Research (must be learned first)
+// research: scrap cost to learn a Research recipe at a research table (default 40)
+// New recipes are appended at the end: recipe ids are saved with players.
 // time is seconds per batch; `amount` is the number of items per batch.
 [
     // ------------------------------------------------------------ basic tools
@@ -41,7 +43,7 @@
     // ------------------------------------------------------------ workbench tier
     (id: "metal_hatchet", output: "metal_hatchet", inputs: [("metal_fragments", 75), ("wood", 100)], time: 15.0, station: Workbench),
     (id: "metal_pickaxe", output: "metal_pickaxe", inputs: [("metal_fragments", 100), ("wood", 100)], time: 15.0, station: Workbench),
-    (id: "metal_door", output: "metal_door", inputs: [("metal_fragments", 150), ("wood", 100)], time: 20.0, station: Workbench),
+    (id: "metal_door", output: "metal_door", inputs: [("metal_fragments", 150), ("wood", 100)], time: 20.0, station: Workbench, unlock: Research, research: 60),
     (id: "metal_blade", output: "metal_blade", inputs: [("metal_fragments", 20)], time: 6.0, station: Workbench),
     (id: "gunpowder", output: "gunpowder", amount: 10, inputs: [("sulfur", 10), ("charcoal", 20)], time: 5.0, station: Workbench),
 
@@ -52,7 +54,13 @@
     (id: "wooden_arrow", output: "wooden_arrow", amount: 2, inputs: [("wood", 25), ("stone", 10)], time: 2.0),
     (id: "low_grade_fuel", output: "low_grade_fuel", amount: 4, inputs: [("animal_fat", 3), ("cloth", 1)], time: 3.0),
     (id: "salvaged_cleaver", output: "salvaged_cleaver", inputs: [("metal_blade", 2), ("wood", 50)], time: 12.0, station: Workbench),
-    (id: "scrap_pistol", output: "scrap_pistol", inputs: [("metal_fragments", 150), ("metal_blade", 1), ("wood", 50)], time: 25.0, station: Workbench),
-    (id: "pistol_round", output: "pistol_round", amount: 5, inputs: [("metal_fragments", 10), ("gunpowder", 5)], time: 4.0, station: Workbench),
-    (id: "scrap_chestplate", output: "scrap_chestplate", inputs: [("metal_fragments", 200), ("leather", 10)], time: 25.0, station: Workbench),
+    (id: "scrap_pistol", output: "scrap_pistol", inputs: [("metal_fragments", 150), ("metal_blade", 1), ("wood", 50)], time: 25.0, station: Workbench, unlock: Research, research: 125),
+    (id: "pistol_round", output: "pistol_round", amount: 5, inputs: [("metal_fragments", 10), ("gunpowder", 5)], time: 4.0, station: Workbench, unlock: Research, research: 40),
+    (id: "scrap_chestplate", output: "scrap_chestplate", inputs: [("metal_fragments", 200), ("leather", 10)], time: 25.0, station: Workbench, unlock: Research, research: 100),
+
+    // ------------------------------------------------------------ progression (appended)
+    (id: "research_table", output: "research_table", inputs: [("wood", 200), ("metal_fragments", 75), ("scrap", 25)], time: 20.0, station: Workbench),
+    (id: "crossbow", output: "crossbow", inputs: [("wood", 200), ("metal_fragments", 75), ("rope", 2)], time: 20.0, station: Workbench, unlock: Research, research: 75),
+    (id: "pipe_shotgun", output: "pipe_shotgun", inputs: [("metal_fragments", 150), ("metal_blade", 2), ("wood", 75)], time: 25.0, station: Workbench, unlock: Research, research: 125),
+    (id: "handmade_shell", output: "handmade_shell", amount: 4, inputs: [("metal_fragments", 10), ("gunpowder", 6), ("stone", 10)], time: 4.0, station: Workbench, unlock: Research, research: 40),
 ]

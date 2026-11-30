@@ -24,10 +24,12 @@ pub enum DeployableKind {
     LootBag,
     /// World-owned crate in a ruin; refilled by the server, indestructible.
     LootCrate,
+    /// Learn recipes: slot 0 holds the item to study, slot 1 the scrap.
+    ResearchTable,
 }
 
 impl DeployableKind {
-    pub const ALL: [DeployableKind; 9] = [
+    pub const ALL: [DeployableKind; 10] = [
         DeployableKind::StorageBox,
         DeployableKind::Workbench,
         DeployableKind::Campfire,
@@ -37,6 +39,7 @@ impl DeployableKind {
         DeployableKind::MetalDoor,
         DeployableKind::LootBag,
         DeployableKind::LootCrate,
+        DeployableKind::ResearchTable,
     ];
 
     /// The item that places this deployable (matches `deploys` in items.ron).
@@ -51,6 +54,7 @@ impl DeployableKind {
             DeployableKind::MetalDoor => "metal_door",
             DeployableKind::LootBag => "loot_bag",
             DeployableKind::LootCrate => "loot_crate",
+            DeployableKind::ResearchTable => "research_table",
         }
     }
 
@@ -79,6 +83,7 @@ impl DeployableKind {
             DeployableKind::MetalDoor => "Metal Door",
             DeployableKind::LootBag => "Belongings",
             DeployableKind::LootCrate => "Crate",
+            DeployableKind::ResearchTable => "Research Table",
         }
     }
 
@@ -91,6 +96,7 @@ impl DeployableKind {
             DeployableKind::StorageBox => 18,
             DeployableKind::LootBag => 36,
             DeployableKind::LootCrate => 12,
+            DeployableKind::ResearchTable => 2,
             DeployableKind::Campfire | DeployableKind::Furnace => 6,
             _ => 0,
         }
@@ -111,6 +117,7 @@ impl DeployableKind {
             DeployableKind::MetalDoor => 800.0,
             DeployableKind::LootBag => 100.0,
             DeployableKind::LootCrate => 10_000.0,
+            DeployableKind::ResearchTable => 400.0,
         }
     }
 
@@ -125,6 +132,7 @@ impl DeployableKind {
             DeployableKind::WoodenDoor | DeployableKind::MetalDoor => Vec3::new(0.6, 1.1, 0.05),
             DeployableKind::LootBag => Vec3::new(0.35, 0.2, 0.35),
             DeployableKind::LootCrate => Vec3::new(0.55, 0.4, 0.4),
+            DeployableKind::ResearchTable => Vec3::new(0.8, 0.45, 0.45),
         }
     }
 

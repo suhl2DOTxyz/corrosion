@@ -150,11 +150,11 @@ pub fn handle_structures(
     mut incoming: MessageReader<Incoming>,
     mut state: ResMut<ServerState>,
     mut server: ResMut<RenetServer>,
-    mut players: Query<(&ServerPlayer, &Body, &mut PlayerInv, &mut SyncState, Has<Dead>)>,
+    mut players: Query<(&ServerPlayer, &Body, &mut PlayerInv, &mut SyncState, Has<Dead>, &mut PlayerCrafting)>,
 ) {
     let positions: Vec<Vec3> = players.iter().filter(|p| !p.4).map(|p| p.1.position).collect();
     for msg in incoming.read() {
-        let Ok((player, body, mut inv, mut sync, dead)) = players.get_mut(msg.entity) else { continue };
+        let Ok((player, body, mut inv, mut sync, dead, mut crafting)) = players.get_mut(msg.entity) else { continue };
         if dead {
             continue;
         }
@@ -296,6 +296,16 @@ pub fn handle_structures(
                     continue;
                 }
                 publish_deployable(state, &mut server, *id);
+            }
+            ClientMessage::Research { table } => {
+                match research(state, *table, body.position, &mut crafting.known) {
+                    Ok(name) => {
+                        send(&mut server, player.client_id, Channel::Reliable, &ServerMessage::KnownRecipes(crafting.known.iter().copied().collect()));
+                        send(&mut server, player.client_id, Channel::Reliable, &ServerMessage::Notice(format!("Learned: {name}")));
+                        sync.container_dirty = true;
+                    }
+                    Err(e) => notice(&mut server, e),
+                }
             }
             ClientMessage::CloseContainer => {
                 sync.open_container = None;
@@ -490,4 +500,67 @@ pub fn sleeping_bags(state: &ServerState, identity: &str) -> Vec<(DeployableId, 
         .filter(|d| d.kind == DeployableKind::SleepingBag && d.owner == identity)
         .map(|d| (d.id, d.position))
         .collect()
+}
+
+/// Studies the item in a research table: consumes it and the scrap, and
+/// teaches the player its recipe. Returns the recipe's item name.
+pub fn research(state: &mut ServerState, table: DeployableId, player_pos: Vec3, known: &mut std::collections::HashSet<corrosion_items::RecipeId>) -> Result<String, String> {
+    let data = std::sync::Arc::clone(&state.data);
+    let scrap = data.items.id("scrap").ok_or("no scrap item")?;
+    let d = state.deployables.get_mut(&table).ok_or("That table is gone")?;
+    if d.kind != DeployableKind::ResearchTable || d.position.distance(player_pos) > USE_RANGE + 1.5 {
+        return Err("Stand at a research table".into());
+    }
+    let inv = d.container.as_mut().ok_or("broken table")?;
+    let study = inv.slots.first().copied().flatten().ok_or("Put the item to study in the first slot")?;
+    let recipe = data.recipes.research_for(study.item).ok_or("There is nothing to learn from that item")?;
+    if known.contains(&recipe.id) {
+        return Err("You already know how to craft that".into());
+    }
+    let paid = inv.slots.get(1).copied().flatten().filter(|s| s.item == scrap).map_or(0, |s| s.count);
+    if paid < recipe.research_cost {
+        return Err(format!("Needs {} scrap in the second slot", recipe.research_cost));
+    }
+    // Studying destroys the item.
+    inv.slots[0] = None;
+    if let Some(s) = inv.slots[1].as_mut() {
+        s.count -= recipe.research_cost;
+        if s.count == 0 {
+            inv.slots[1] = None;
+        }
+    }
+    known.insert(recipe.id);
+    Ok(data.items.get(recipe.output).name.clone())
+}
+
+#[cfg(test)]
+mod research_tests {
+    use super::*;
+    use corrosion_items::{GameData, ItemStack};
+
+    #[test]
+    fn research_teaches_a_recipe_for_scrap_and_consumes_the_item() {
+        let mut state = ServerState::new(crate::ServerConfig::default(), GameData::builtin());
+        let items = &state.data.items;
+        let (crossbow, scrap) = (items.id("crossbow").unwrap(), items.id("scrap").unwrap());
+        let mut table = Deployable::new(DeployableId(7), DeployableKind::ResearchTable, Vec3::ZERO, 0.0, "me");
+        let inv = table.container.as_mut().unwrap();
+        inv.slots[0] = Some(ItemStack::new(crossbow, 1));
+        inv.slots[1] = Some(ItemStack::new(scrap, 50));
+        state.deployables.insert(table.id, table);
+        let mut known = state.data.recipes.default_known();
+        let recipe = state.data.recipes.id("crossbow").unwrap();
+        assert!(!known.contains(&recipe), "crossbow starts locked");
+        // Not enough scrap (costs 75).
+        assert!(research(&mut state, DeployableId(7), Vec3::ZERO, &mut known).unwrap_err().contains("75 scrap"));
+        state.deployables.get_mut(&DeployableId(7)).unwrap().container.as_mut().unwrap().slots[1] = Some(ItemStack::new(scrap, 80));
+        assert_eq!(research(&mut state, DeployableId(7), Vec3::ZERO, &mut known).unwrap(), "Crossbow");
+        assert!(known.contains(&recipe));
+        let inv = state.deployables[&DeployableId(7)].container.clone().unwrap();
+        assert!(inv.slots[0].is_none(), "the studied item is used up");
+        assert_eq!(inv.slots[1].unwrap().count, 5, "75 scrap paid");
+        // Nothing left to study; too far away fails too.
+        assert!(research(&mut state, DeployableId(7), Vec3::ZERO, &mut known).is_err());
+        assert!(research(&mut state, DeployableId(7), Vec3::new(50.0, 0.0, 0.0), &mut known).is_err());
+    }
 }

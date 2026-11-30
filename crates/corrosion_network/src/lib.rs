@@ -26,7 +26,7 @@ use renet::{ChannelConfig, ConnectionConfig, SendType};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Changes whenever the wire format changes incompatibly.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 /// Netcode protocol id ("CORROSN" + version byte).
 pub const PROTOCOL_ID: u64 = 0x434F_5252_4F53_4E00 | PROTOCOL_VERSION as u64;
 pub const DEFAULT_PORT: u16 = 28_015;
@@ -163,6 +163,8 @@ pub enum ClientMessage {
     UseDeployable { id: DeployableId },
     /// Light or extinguish a fire / furnace.
     ToggleBurning { id: DeployableId },
+    /// Study the item in a research table's first slot, paying scrap from its second.
+    Research { table: DeployableId },
     /// Stop looking into a container.
     CloseContainer,
     /// Reload the ranged weapon in the active hotbar slot.

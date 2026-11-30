@@ -7,6 +7,7 @@ use corrosion_world::ruins::RuinKind;
 type Entry = (&'static str, u16, u16, f32);
 
 const CRATE: &[Entry] = &[
+    ("scrap", 5, 25, 10.0),
     ("metal_fragments", 20, 60, 10.0),
     ("cloth", 6, 18, 8.0),
     ("low_grade_fuel", 5, 15, 6.0),
@@ -22,9 +23,13 @@ const CRATE: &[Entry] = &[
     ("metal_pickaxe", 1, 1, 1.0),
     ("metal_hatchet", 1, 1, 1.0),
     ("scrap_pistol", 1, 1, 0.6),
+    ("crossbow", 1, 1, 0.8),
+    ("pipe_shotgun", 1, 1, 0.5),
+    ("handmade_shell", 4, 8, 1.5),
 ];
 
 const SCAVENGER: &[Entry] = &[
+    ("scrap", 3, 10, 8.0),
     ("cloth", 3, 8, 8.0),
     ("metal_fragments", 10, 30, 6.0),
     ("bandage", 1, 2, 5.0),

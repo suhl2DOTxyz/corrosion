@@ -200,15 +200,30 @@ pub fn handle_combat(
                     let arrow = ranged.velocity < 120.0;
                     let seed = (now * 1e6) as u64 ^ player.net_id.0 as u64;
                     let spread = ranged.spread * if body.crouch > 0.5 { 0.5 } else { 1.0 } * if body.velocity.length() > 1.0 { 2.0 } else { 1.0 };
+                    // Shotguns fire several pellets, each with its own spread.
+                    for pellet in 0..ranged.pellets.max(1) {
+                        let aim = apply_spread(dir, spread, seed.wrapping_add(pellet as u64 * 0x9E37_79B9));
+                        let projectile = Projectile {
+                            position: eye + aim * 0.5,
+                            velocity: aim * ranged.velocity,
+                            damage: ranged.damage,
+                            gravity_scale: if arrow { 1.0 } else { 0.15 },
+                            age: 0.0,
+                        };
+                        state.projectiles.push(LiveProjectile { projectile, shooter: entity, shooter_name: player.name.clone() });
+                        if pellet > 0 {
+                            let fired = ServerMessage::ProjectileFired { origin: projectile.position, velocity: projectile.velocity, gravity_scale: projectile.gravity_scale, arrow };
+                            broadcast(&mut server, Channel::Unreliable, &fired);
+                        }
+                    }
                     let aim = apply_spread(dir, spread, seed);
                     let projectile = Projectile {
                         position: eye + aim * 0.5,
                         velocity: aim * ranged.velocity,
-                        damage: ranged.damage,
+                        damage: 0.0,
                         gravity_scale: if arrow { 1.0 } else { 0.15 },
                         age: 0.0,
                     };
-                    state.projectiles.push(LiveProjectile { projectile, shooter: entity, shooter_name: player.name.clone() });
                     if let Some(s) = inv.inv.hotbar.slots[slot].as_mut() {
                         s.ammo -= 1;
                         let wear = (ranged.wear_per_shot * MAX_CONDITION as f32).round() as u16;

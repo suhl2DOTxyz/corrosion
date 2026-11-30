@@ -22,7 +22,7 @@ impl Plugin for ContainerUiPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(InGameMenu::Container), spawn_container_ui)
             .add_systems(OnExit(InGameMenu::Container), close_container)
-            .add_systems(Update, update_fire_status.run_if(in_state(InGameMenu::Container)));
+            .add_systems(Update, (update_fire_status, update_research_status).run_if(in_state(InGameMenu::Container)));
     }
 }
 
@@ -67,6 +67,15 @@ fn spawn_container_ui(mut commands: Commands, structures: Res<ClientStructures>)
                         slots.push(spawn_slot(g, SlotRef::new(ext, i), false, None));
                     }
                 });
+                if kind == Some(DeployableKind::ResearchTable) {
+                    c.spawn((text("", 14.0, theme::TEXT), ResearchStatus, Node { margin: UiRect::vertical(px(8)), max_width: px(360), ..default() }));
+                    c.spawn(menu_button("Research")).observe(move |_: On<Activate>, client: Option<ResMut<RenetClient>>| {
+                        if let Some(mut cl) = client {
+                            send(&mut cl, &ClientMessage::Research { table: id });
+                        }
+                    });
+                    c.spawn(text("First slot: the item to study (it is used up). Second slot: scrap.", 13.0, theme::TEXT_DIM));
+                }
                 if kind.is_some_and(|k| k.burns()) {
                     c.spawn((text("", 14.0, theme::TEXT), FireStatus, Node { margin: UiRect::vertical(px(8)), ..default() }));
                     c.spawn(menu_button("Light / extinguish")).observe(move |_: On<Activate>, client: Option<ResMut<RenetClient>>| {
@@ -109,6 +118,39 @@ fn spawn_container_ui(mut commands: Commands, structures: Res<ClientStructures>)
     ));
 }
 
+#[derive(Component)]
+struct ResearchStatus;
+
+/// What studying the item on the research table would teach, and for how much scrap.
+pub fn research_preview(data: &corrosion_items::GameData, known: &std::collections::HashSet<corrosion_items::RecipeId>, inv: &corrosion_items::Inventory) -> String {
+    let Some(study) = inv.slots.first().copied().flatten() else {
+        return "Place an item to study in the first slot.".into();
+    };
+    let name = &data.items.get(study.item).name;
+    let Some(recipe) = data.recipes.research_for(study.item) else {
+        return format!("Nothing to learn from {name}.");
+    };
+    if known.contains(&recipe.id) {
+        return format!("You already know how to craft {name}.");
+    }
+    let scrap = data.items.id("scrap");
+    let have = inv.slots.get(1).copied().flatten().filter(|s| Some(s.item) == scrap).map_or(0, |s| s.count);
+    format!("Learn to craft {name} for {} scrap ({have} placed).", recipe.research_cost)
+}
+
+fn update_research_status(
+    structures: Res<ClientStructures>,
+    data: Res<crate::net::Data>,
+    local: Res<crate::game_state::LocalState>,
+    mut q: Query<&mut Text, With<ResearchStatus>>,
+) {
+    let (Ok(mut t), Some((_, inv))) = (q.single_mut(), structures.open_container.as_ref()) else { return };
+    let line = research_preview(&data.0, &local.known, inv);
+    if t.0 != line {
+        t.0 = line;
+    }
+}
+
 fn update_fire_status(structures: Res<ClientStructures>, mut q: Query<&mut Text, With<FireStatus>>) {
     let Some((id, _)) = &structures.open_container else { return };
     let Ok(mut t) = q.single_mut() else { return };
@@ -120,5 +162,24 @@ fn close_container(mut structures: ResMut<ClientStructures>, client: Option<ResM
     structures.open_container = None;
     if let Some(mut c) = client {
         send(&mut c, &ClientMessage::CloseContainer);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use corrosion_items::{GameData, Inventory, ItemStack};
+
+    #[test]
+    fn research_preview_explains_what_happens() {
+        let data = GameData::builtin();
+        let known = data.recipes.default_known();
+        let mut inv = Inventory::new(2);
+        assert!(research_preview(&data, &known, &inv).contains("first slot"));
+        inv.slots[0] = Some(ItemStack::new(data.items.id("crossbow").unwrap(), 1));
+        inv.slots[1] = Some(ItemStack::new(data.items.id("scrap").unwrap(), 30));
+        assert_eq!(research_preview(&data, &known, &inv), "Learn to craft Crossbow for 75 scrap (30 placed).");
+        inv.slots[0] = Some(ItemStack::new(data.items.id("wood").unwrap(), 10));
+        assert!(research_preview(&data, &known, &inv).starts_with("Nothing to learn"));
     }
 }

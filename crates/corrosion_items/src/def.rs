@@ -96,6 +96,13 @@ pub struct RangedDef {
     pub spread: f32,
     #[serde(default)]
     pub wear_per_shot: f32,
+    /// Projectiles per shot (shotguns fire several pellets).
+    #[serde(default = "one_pellet")]
+    pub pellets: u8,
+}
+
+fn one_pellet() -> u8 {
+    1
 }
 
 /// Effects of eating, drinking or applying an item.

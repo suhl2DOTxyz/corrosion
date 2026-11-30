@@ -394,8 +394,9 @@ fn update_recipe_list(
     if children.is_none_or(|c| c.is_empty()) || *built != n_known {
         *built = n_known;
         commands.entity(list_entity).despawn_related::<Children>();
-        let mut recipes: Vec<_> = data.0.recipes.iter().filter(|r| local.known.contains(&r.id)).collect();
-        recipes.sort_by_key(|r| (data.0.items.get(r.output).category as u8, data.0.items.get(r.output).name.clone()));
+        // Known recipes first; research-locked ones are listed (dimmed) so players know what to look for.
+        let mut recipes: Vec<_> = data.0.recipes.iter().collect();
+        recipes.sort_by_key(|r| (!local.known.contains(&r.id), data.0.items.get(r.output).category as u8, data.0.items.get(r.output).name.clone()));
         commands.entity(list_entity).with_children(|l| {
             for r in recipes {
                 let id = r.id;
@@ -411,8 +412,9 @@ fn update_recipe_list(
                 ))
                 .with_children(|row| {
                     row.spawn((ImageNode::new(icons.get(r.output)), Node { width: px(30), height: px(30), margin: UiRect::right(px(8)), ..default() }, Pickable::IGNORE));
-                    row.spawn((text(item.name.clone(), 14.0, theme::TEXT), Node { flex_grow: 1.0, ..default() }, Pickable::IGNORE));
-                    row.spawn((text("", 13.0, theme::TEXT_DIM), RecipeCount, Pickable::IGNORE));
+                    let known = local.known.contains(&id);
+                    row.spawn((text(item.name.clone(), 14.0, if known { theme::TEXT } else { theme::TEXT_DIM }), Node { flex_grow: 1.0, ..default() }, Pickable::IGNORE));
+                    row.spawn((text(if known { "" } else { "locked" }, 13.0, theme::TEXT_DIM), RecipeCount, Pickable::IGNORE));
                 })
                 .observe(move |_: On<Activate>, mut sel: ResMut<SelectedRecipe>| sel.0 = Some(id));
             }
@@ -428,6 +430,7 @@ fn update_recipe_list(
         for (parent, mut t) in &mut counts {
             if let Ok((row, _)) = rows.get(parent.parent())
                 && let Some(r) = data.0.recipes.get(row.0)
+                && local.known.contains(&r.id)
             {
                 let n = CraftQueue::max_affordable(r, &local.inventory);
                 t.0 = if n > 0 { format!("{n}") } else { String::new() };
@@ -457,8 +460,19 @@ fn update_recipe_details(
         });
         return;
     };
-    let afford = CraftQueue::max_affordable(&r, &local.inventory);
     let out = data.0.items.get(r.output);
+    if !local.known.contains(&r.id) {
+        commands.entity(e).with_children(|c| {
+            c.spawn(text(out.name.to_uppercase(), 15.0, theme::TEXT));
+            c.spawn(text(
+                format!("Locked. Find one and study it at a research table ({} scrap) to learn to craft it.", r.research_cost),
+                13.0,
+                theme::TEXT_DIM,
+            ));
+        });
+        return;
+    }
+    let afford = CraftQueue::max_affordable(&r, &local.inventory);
     commands.entity(e).with_children(|c| {
         c.spawn(text(format!("{}{}", out.name.to_uppercase(), if r.amount > 1 { format!(" ×{}", r.amount) } else { String::new() }), 15.0, theme::TEXT));
         c.spawn(text(format!("{:.0} s  ·  {}", r.time, r.station.label()), 12.0, theme::TEXT_DIM));

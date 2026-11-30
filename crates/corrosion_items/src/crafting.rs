@@ -48,6 +48,9 @@ struct RecipeSource {
     station: Station,
     #[serde(default)]
     unlock: Unlock,
+    /// Scrap needed to learn a Research recipe (0 = default cost).
+    #[serde(default)]
+    research: u16,
 }
 
 fn one() -> u16 {
@@ -68,6 +71,8 @@ pub struct Recipe {
     pub time: f32,
     pub station: Station,
     pub unlock: Unlock,
+    /// Scrap needed to learn it (0 for recipes known from the start).
+    pub research_cost: u16,
 }
 
 #[derive(Clone, Debug)]
@@ -99,6 +104,7 @@ impl RecipeBook {
                 time: r.time,
                 station: r.station,
                 unlock: r.unlock,
+                research_cost: if r.unlock == Unlock::Research { if r.research == 0 { 40 } else { r.research } } else { 0 },
                 name: r.id,
             });
         }
@@ -123,6 +129,11 @@ impl RecipeBook {
 
     pub fn checksum(&self) -> u64 {
         self.checksum
+    }
+
+    /// The research-locked recipe that crafts `item`, if any.
+    pub fn research_for(&self, item: crate::ItemId) -> Option<&Recipe> {
+        self.recipes.iter().find(|r| r.output == item && r.unlock == Unlock::Research)
     }
 
     /// Recipes known to a player by default.

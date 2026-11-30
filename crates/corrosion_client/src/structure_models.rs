@@ -297,6 +297,21 @@ pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
             m.blob(Vec3::new(0.0, 0.2, 0.0), Vec3::new(0.35, 0.22, 0.3), true, 0.15, [0.38, 0.3, 0.22], &mut rng, |_, _| None);
             m.cylinder(Vec3::Y * 0.38, Vec3::Y * 0.5, 0.08, 0.04, 5, [0.3, 0.24, 0.18], &mut rng, true);
         }
+        DeployableKind::ResearchTable => {
+            // A metal-topped desk with a lamp and scattered parts.
+            m.surface = Surface::Metal;
+            cuboid(&mut m, Vec3::new(-0.8, 0.8, -0.45), Vec3::new(0.8, 0.9, 0.45), [0.4, 0.41, 0.43]);
+            m.surface = Surface::Wood;
+            for (x, z) in [(-0.72, -0.37), (0.72, -0.37), (-0.72, 0.37), (0.72, 0.37)] {
+                cuboid(&mut m, Vec3::new(x - 0.05, 0.0, z - 0.05), Vec3::new(x + 0.05, 0.8, z + 0.05), shade(WOOD, 0.75));
+            }
+            cuboid(&mut m, Vec3::new(-0.75, 0.3, -0.4), Vec3::new(0.75, 0.34, 0.4), shade(WOOD, 0.7));
+            m.surface = Surface::Metal;
+            m.cylinder(Vec3::new(0.55, 0.9, 0.25), Vec3::new(0.45, 1.35, 0.15), 0.02, 0.02, 5, [0.3, 0.3, 0.32], &mut rng, false);
+            m.cylinder(Vec3::new(0.45, 1.35, 0.15), Vec3::new(0.3, 1.28, 0.0), 0.06, 0.1, 6, [0.55, 0.45, 0.2], &mut rng, true);
+            cuboid(&mut m, Vec3::new(-0.5, 0.9, -0.2), Vec3::new(-0.1, 0.95, 0.15), [0.5, 0.36, 0.24]);
+            cuboid(&mut m, Vec3::new(0.0, 0.9, -0.3), Vec3::new(0.2, 1.0, -0.15), [0.32, 0.33, 0.34]);
+        }
         DeployableKind::LootCrate => {
             // A battered military crate: olive-painted planks, metal corners and bands.
             let olive = [0.33, 0.36, 0.24];

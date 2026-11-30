@@ -251,6 +251,7 @@ fn local_swings(
 
 /// Sounds triggered by server messages.
 fn network_sounds(
+    time: Res<Time>,
     mut messages: MessageReader<NetMessage>,
     world: Option<Res<GameWorld>>,
     local: Res<LocalState>,
@@ -283,6 +284,12 @@ fn network_sounds(
                 out.write(PlaySfx::local(Sfx::Death));
             }
             ServerMessage::ProjectileFired { origin, arrow, .. } => {
+                // A shotgun announces every pellet; play one bang per trigger pull.
+                let now = time.elapsed_secs_f64();
+                if prev.last_shot.is_some_and(|(t, p)| now - t < 0.05 && p.distance(*origin) < 0.5) {
+                    continue;
+                }
+                prev.last_shot = Some((now, *origin));
                 out.write(PlaySfx::at(if *arrow { Sfx::BowShot } else { Sfx::PistolShot }, *origin));
             }
             ServerMessage::DeployableUpdated(d) if d.kind.is_door() => {
@@ -328,6 +335,7 @@ struct NetSoundState {
     queued: u32,
     food: f32,
     water: f32,
+    last_shot: Option<(f64, SVec3)>,
 }
 
 /// Swings of other players, wolf howls and bear growls.

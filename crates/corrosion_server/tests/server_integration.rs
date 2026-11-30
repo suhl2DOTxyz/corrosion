@@ -673,3 +673,36 @@ fn ruins_have_stocked_crates_and_hostile_guards() {
     drop(server);
     let _ = std::fs::remove_dir_all(save);
 }
+
+/// A pipe shotgun fires several pellets per shot: up close, most of them hit.
+#[test]
+fn shotgun_pellets_hit_at_close_range() {
+    let reg = ItemRegistry::builtin();
+    let save = temp_save("shotgun");
+    let mut cfg = config(save.clone());
+    cfg.allow_cheats = true;
+    let server = EmbeddedServer::start(cfg).expect("server starts");
+    let mut a = TestClient::connect(server.addr, "Gunner", [0xA7; 16]);
+    a.wait_for_welcome();
+    let mut b = TestClient::connect(server.addr, "Target", identity_spawning_near(a.position));
+    b.wait_for_welcome();
+    let spot = a.position;
+    b.send(&ClientMessage::Chat(format!("/tp {} {}", spot.x, spot.z - 3.0)));
+    b.pump(Duration::from_millis(500));
+    a.send(&ClientMessage::Chat("/give handmade_shell 4".into()));
+    equip(&mut a, &reg, "pipe_shotgun", 2);
+    a.send(&ClientMessage::Reload);
+    a.pump(Duration::from_millis(3500));
+    b.pump(Duration::from_millis(50));
+    let before = a.hits;
+    let eye = a.position + Vec3::Y * 1.65;
+    let dir = (b.position + Vec3::Y * 1.1 - eye).normalize();
+    a.send(&ClientMessage::Primary { origin: eye, dir });
+    a.pump(Duration::from_millis(400));
+    b.pump(Duration::from_millis(100));
+    let pellets_hit = a.hits - before;
+    assert!(pellets_hit >= 3, "only {pellets_hit} pellets hit at 3 m");
+    assert!(b.damage_taken > 13.0 * 2.0, "took only {} damage", b.damage_taken);
+    drop(server);
+    let _ = std::fs::remove_dir_all(save);
+}

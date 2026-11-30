@@ -221,6 +221,18 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   integration test (every crate spot stocked, crate opens with loot, guards replicated and
   attack); autotest visits a ruin and checks crates and guards.
 
+### Phase 8 — Research progression and new weapons ✅
+- Scrap (new currency) from ruin crates and scavengers. Research table (crafted at a
+  workbench): put an item in slot 1 and scrap in slot 2, press Research to learn its recipe
+  (the item is consumed). Research-locked recipes: scrap pistol, pistol rounds, scrap
+  chestplate, metal door, crossbow, pipe shotgun, handmade shells; the crafting menu lists them
+  dimmed as "locked" with the research cost.
+- Crossbow (75 damage bolts, slow reload) and pipe shotgun (8 pellets × 13 damage, 2 shells);
+  `RangedDef.pellets`; one gunshot sound per trigger pull. Both can be found in crates.
+- New items/recipes are appended (ids are saved with players); protocol v5.
+- Tests: research unit test (cost, consumption, refusals), research preview text, loot item
+  ids, shotgun integration test (≥ 3 pellets hit at 3 m).
+
 ### Epic Online Services join codes ✅ (verified live)
 - `crates/corrosion_eos`: SDK loaded at runtime (libloading; nothing proprietary linked),
   hand-written FFI with layouts verified against the real headers, one service thread doing
