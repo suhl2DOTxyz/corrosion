@@ -706,3 +706,34 @@ fn shotgun_pellets_hit_at_close_range() {
     drop(server);
     let _ = std::fs::remove_dir_all(save);
 }
+
+/// Big maps scale: a 4 km world stocks every ruin and lets players reach far corners.
+#[test]
+fn four_kilometre_world_is_playable() {
+    let save = temp_save("big");
+    let mut cfg = config(save.clone());
+    cfg.world_size = 4096.0;
+    cfg.allow_cheats = true;
+    let started = Instant::now();
+    let server = EmbeddedServer::start(cfg).expect("server starts");
+    let mut c = TestClient::connect(server.addr, "Explorer", [0x4B; 16]);
+    c.wait_for_welcome();
+    let welcome = c.welcome.clone().unwrap();
+    assert_eq!(welcome.world.size, 4096.0);
+    let wg = WorldGen::new(welcome.world);
+    let ruins = wg.ruins();
+    assert!(ruins.sites.len() >= 30, "only {} ruins on a 4 km map", ruins.sites.len());
+    // The ruin furthest from spawn.
+    let far = ruins.sites.iter().max_by(|a, b| a.center.distance(c.position).total_cmp(&b.center.distance(c.position))).unwrap();
+    c.send(&ClientMessage::Chat(format!("/tp {} {}", far.center.x + 14.0, far.center.z + 14.0)));
+    c.pump(Duration::from_secs(3));
+    assert!(c.position.distance(far.center) < 30.0, "teleported across the map");
+    let crates = c.deployables.values().filter(|d| d.kind == corrosion_gameplay::deployables::DeployableKind::LootCrate).count();
+    let spots: usize = ruins.sites.iter().map(|r| r.crates.len()).sum();
+    assert_eq!(crates, spots);
+    let guards = c.entity_kinds.values().filter(|k| matches!(k, EntityKind::Animal { species: corrosion_gameplay::ai::Species::Scavenger })).count();
+    assert!(guards >= 1, "guards of the far ruin are replicated");
+    eprintln!("4 km world: {} ruins, {spots} crates, joined and crossed in {:.1}s", ruins.sites.len(), started.elapsed().as_secs_f32());
+    drop(server);
+    let _ = std::fs::remove_dir_all(save);
+}

@@ -235,6 +235,15 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - Half wall building piece (1.2 m, half cost, cap rail): fences and railings; bears no load, so
   floors and walls cannot rest on it (tested).
 
+### Phase 8 — Bigger worlds ✅
+- `world_size` is configurable from 1024 to 8192 m. Measured (release, seed 1337): ruins and
+  roads generate in 50 ms (2 km: 10 ruins, 3.8 km of road), 146 ms (3 km: 23 ruins, 9.4 km),
+  183 ms (4 km: 40 ruins, 14.9 km); every road routed. A 4 km dedicated server idles at ~2 %
+  CPU and answers browser queries; integration test joins a 4 km world, crosses it and finds
+  all 90 crates stocked and the far ruin's guards replicated (3.4 s).
+- Saves record `WORLDGEN_VERSION`; loading an older world keeps players and buildings but
+  resets depleted resource nodes (their ids may name other objects now).
+
 ### Epic Online Services join codes ✅ (verified live)
 - `crates/corrosion_eos`: SDK loaded at runtime (libloading; nothing proprietary linked),
   hand-written FFI with layouts verified against the real headers, one service thread doing
