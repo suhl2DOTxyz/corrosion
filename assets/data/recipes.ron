@@ -63,4 +63,6 @@
     (id: "crossbow", output: "crossbow", inputs: [("wood", 200), ("metal_fragments", 75), ("rope", 2)], time: 20.0, station: Workbench, unlock: Research, research: 75),
     (id: "pipe_shotgun", output: "pipe_shotgun", inputs: [("metal_fragments", 150), ("metal_blade", 2), ("wood", 75)], time: 25.0, station: Workbench, unlock: Research, research: 125),
     (id: "handmade_shell", output: "handmade_shell", amount: 4, inputs: [("metal_fragments", 10), ("gunpowder", 6), ("stone", 10)], time: 4.0, station: Workbench, unlock: Research, research: 40),
+    (id: "rain_barrel", output: "rain_barrel", inputs: [("wood", 300), ("rope", 1)], time: 10.0),
+    (id: "large_box", output: "large_box", inputs: [("wood", 400), ("metal_fragments", 50)], time: 15.0, station: Workbench),
 ]

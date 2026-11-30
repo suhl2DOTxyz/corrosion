@@ -420,7 +420,7 @@ fn drive(
             let target = at.biome_targets.iter().find(|(b, _)| *b == Biome::Grassland).map(|t| t.1).unwrap_or(pos);
             if once(&mut at, 0, 0.0) {
                 send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", target.x, target.z)));
-                for g in ["/give wood 6000", "/give stone 3000", "/give building_plan 1", "/give hammer 1", "/give wooden_door 1", "/give storage_box 1", "/give campfire 1"] {
+                for g in ["/give wood 6000", "/give stone 3000", "/give building_plan 1", "/give hammer 1", "/give wooden_door 1", "/give storage_box 1", "/give campfire 1", "/give rain_barrel 1"] {
                     send(&mut client, &ClientMessage::Chat(g.into()));
                 }
                 send(&mut client, &ClientMessage::Chat("/time 10".into()));
@@ -504,6 +504,14 @@ fn drive(
             if once(&mut at, 8, 7.0) {
                 send(&mut client, &ClientMessage::Deploy { aim: w(Vec3::new(3.0, 0.1, 0.3)), yaw: 0.0 });
             }
+            if once(&mut at, 11, 7.2) {
+                equip_to_hotbar(&mut client, &mut keys, &local, &data, "rain_barrel", 5);
+            }
+            if once(&mut at, 12, 7.45) {
+                // Outside, beside the base, under the open sky.
+                let p = w(Vec3::new(1.5, 0.0, -3.4));
+                send(&mut client, &ClientMessage::Deploy { aim: Vec3::new(p.x, world.generator.ground_height(p.x, p.z), p.z), yaw: 0.0 });
+            }
             if once(&mut at, 9, 7.6)
                 && let Some(door) = structures.deployables.values().find(|d| d.kind.is_door())
             {
@@ -523,6 +531,7 @@ fn drive(
                 at.check(upgraded, "hammer upgrades pieces to stone");
                 at.check(structures.deployables.values().any(|d| d.kind.is_door()), "door fitted in the doorway");
                 at.check(structures.deployables.values().any(|d| d.kind == DeployableKind::StorageBox), "storage box placed");
+                at.check(structures.deployables.values().any(|d| d.kind == DeployableKind::RainBarrel), "rain barrel placed");
                 next_step(&mut at);
             }
         }

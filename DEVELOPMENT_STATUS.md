@@ -234,6 +234,9 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   ids, shotgun integration test (≥ 3 pellets hit at 3 m).
 - Half wall building piece (1.2 m, half cost, cap rail): fences and railings; bears no load, so
   floors and walls cannot rest on it (tested).
+- Rain barrel (fills at 0.25 L/s in full rain when under the open sky; none in deserts; less
+  from snow; E drinks 25 L) and large wooden box (36 slots, workbench). Integration test: a
+  barrel fills in a storm and drinking moves water from barrel to player.
 
 ### Phase 8 — Bigger worlds ✅
 - `world_size` is configurable from 1024 to 8192 m. Measured (release, seed 1337): ruins and

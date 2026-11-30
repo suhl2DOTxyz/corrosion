@@ -238,7 +238,9 @@ fn update_look_target(
         && h.distance <= hit_dist + 0.05
         && let Some(d) = structures.deployables.get(&id)
     {
-        let action = if d.kind.is_door() {
+        let action = if d.kind == corrosion_gameplay::deployables::DeployableKind::RainBarrel {
+            if d.fuel_left >= 1.0 { format!("Drink ({:.0} L)", d.fuel_left) } else { String::new() }
+        } else if d.kind.is_door() {
             if d.active { "Close door" } else { "Open door" }.to_string()
         } else if d.container.is_some() || d.kind.container_slots() > 0 {
             format!("Open {}", d.kind.label())
@@ -248,6 +250,8 @@ fn update_look_target(
         if !action.is_empty() {
             target.prompt = Some(format!("[{key}] {action}"));
             target.deployable = Some(id);
+        } else if d.kind == corrosion_gameplay::deployables::DeployableKind::RainBarrel {
+            target.prompt = Some("Rain Barrel (empty: leave it out in the rain)".to_string());
         } else {
             target.prompt = Some(d.kind.label().to_string());
         }

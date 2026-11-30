@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use corrosion_gameplay::building::{BuildEnvironment, Building, BuildingId, PieceKind, Tier};
+use corrosion_gameplay::deployables::{BARREL_CAPACITY, BARREL_FILL_RATE, BARREL_SIP};
 use corrosion_gameplay::deployables::{Deployable, DeployableId, DeployableKind, STATION_RADIUS, has_fuel, tick_burning};
 use corrosion_gameplay::structures::{StructureHit, obstructed_by};
 use corrosion_items::inventory::{move_within, transfer};
@@ -150,11 +151,11 @@ pub fn handle_structures(
     mut incoming: MessageReader<Incoming>,
     mut state: ResMut<ServerState>,
     mut server: ResMut<RenetServer>,
-    mut players: Query<(&ServerPlayer, &Body, &mut PlayerInv, &mut SyncState, Has<Dead>, &mut PlayerCrafting)>,
+    mut players: Query<(&ServerPlayer, &Body, &mut PlayerInv, &mut SyncState, Has<Dead>, &mut PlayerCrafting, &mut PlayerVitals)>,
 ) {
     let positions: Vec<Vec3> = players.iter().filter(|p| !p.4).map(|p| p.1.position).collect();
     for msg in incoming.read() {
-        let Ok((player, body, mut inv, mut sync, dead, mut crafting)) = players.get_mut(msg.entity) else { continue };
+        let Ok((player, body, mut inv, mut sync, dead, mut crafting, mut vitals)) = players.get_mut(msg.entity) else { continue };
         if dead {
             continue;
         }
@@ -265,6 +266,20 @@ pub fn handle_structures(
             ClientMessage::UseDeployable { id } => {
                 let Some(d) = state.deployables.get(id) else { continue };
                 if d.position.distance(body.position) > USE_RANGE + 1.0 {
+                    continue;
+                }
+                if d.kind == DeployableKind::RainBarrel {
+                    let sip = d.fuel_left.min(BARREL_SIP);
+                    if sip < 1.0 {
+                        notice(&mut server, "The barrel is empty. Leave it out in the rain.".into());
+                        continue;
+                    }
+                    if let Some(d) = state.deployables.get_mut(id) {
+                        d.fuel_left -= sip;
+                    }
+                    vitals.0.drink(sip);
+                    sync.vitals_timer = 0.0;
+                    publish_deployable(state, &mut server, *id);
                     continue;
                 }
                 if d.kind.is_door() {
@@ -452,7 +467,23 @@ pub fn tick_deployables(time: Res<Time>, mut state: ResMut<ServerState>, mut ser
             toggled.push(d.id);
         }
     }
-    for id in toggled {
+    // Rain barrels fill while rain falls on them (not under a roof, not in deserts).
+    let weather = state.weather;
+    let mut filled = Vec::new();
+    for d in state.deployables.values_mut().filter(|d| d.kind == DeployableKind::RainBarrel) {
+        let biome = state.generator.biome_at(d.position.x, d.position.z);
+        let sheltered = state.structures.raycast(d.position + Vec3::Y * 1.1, Vec3::Y, 30.0).is_some();
+        let rain = corrosion_gameplay::weather::rain_exposure(&weather, biome, d.position.y, sheltered);
+        if rain > 0.01 && d.fuel_left < BARREL_CAPACITY {
+            let before = d.fuel_left;
+            d.fuel_left = (d.fuel_left + rain * BARREL_FILL_RATE * dt).min(BARREL_CAPACITY);
+            // Tell clients every 5 litres.
+            if (before / 5.0).floor() != (d.fuel_left / 5.0).floor() {
+                filled.push(d.id);
+            }
+        }
+    }
+    for id in toggled.into_iter().chain(filled) {
         publish_deployable(state, &mut server, id);
     }
     // Empty loot bags disappear.

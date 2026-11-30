@@ -41,6 +41,7 @@ struct TestClient {
     pub entity_kinds: std::collections::HashMap<u32, EntityKind>,
     pub opened: bool,
     pub opened_items: u32,
+    pub water: f32,
 }
 
 impl TestClient {
@@ -78,6 +79,7 @@ impl TestClient {
             entity_kinds: Default::default(),
             opened: false,
             opened_items: 0,
+            water: 0.0,
         }
     }
 
@@ -149,6 +151,7 @@ impl TestClient {
                             self.deployables.insert(d.id.0, d);
                         }
                         ServerMessage::Notice(n) => self.notices.push(n),
+                        ServerMessage::Vitals(v) => self.water = v.water,
                         ServerMessage::ContainerOpened { inventory, .. } => {
                             self.opened_items = inventory.slots.iter().flatten().map(|s| s.count as u32).sum();
                             self.opened = true;
@@ -787,6 +790,51 @@ fn village_traders_trade_for_scrap() {
     c.pump(Duration::from_millis(500));
     assert_eq!(c.count(&reg, "bandage"), 3);
     assert!(c.notices.iter().any(|n| n.contains("Walk up to a trader")));
+    drop(server);
+    let _ = std::fs::remove_dir_all(save);
+}
+
+/// A rain barrel left out in a storm fills up, and drinking from it quenches thirst.
+#[test]
+fn rain_barrels_fill_in_the_rain_and_quench_thirst() {
+    let reg = ItemRegistry::builtin();
+    let save = temp_save("barrel");
+    let mut cfg = config(save.clone());
+    cfg.allow_cheats = true;
+    let server = EmbeddedServer::start(cfg).expect("server starts");
+    let mut a = TestClient::connect(server.addr, "Collector", [0xBA; 16]);
+    a.wait_for_welcome();
+    equip(&mut a, &reg, "rain_barrel", 2);
+    let wg = WorldGen::new(WorldSettings { seed: 1337, size: 2048.0 });
+    let mut barrel = None;
+    for k in 0..16 {
+        let ang = k as f32 * 0.4;
+        let p = a.position + Vec3::new(ang.cos(), 0.0, ang.sin()) * 2.5;
+        a.send(&ClientMessage::Deploy { aim: Vec3::new(p.x, wg.ground_height(p.x, p.z), p.z), yaw: 0.0 });
+        a.pump(Duration::from_millis(250));
+        barrel = a.deployables.values().find(|d| d.kind == corrosion_gameplay::deployables::DeployableKind::RainBarrel).cloned();
+        if barrel.is_some() {
+            break;
+        }
+    }
+    let barrel = barrel.unwrap_or_else(|| panic!("no barrel placed: {:?}", a.notices));
+    assert_eq!(barrel.fuel_left, 0.0, "barrels start empty");
+    // Empty: drinking does nothing but tell you why.
+    a.send(&ClientMessage::UseDeployable { id: barrel.id });
+    a.pump(Duration::from_millis(300));
+    assert!(a.notices.iter().any(|n| n.contains("empty")));
+    a.send(&ClientMessage::Chat("/weather storm".into()));
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while a.deployables[&barrel.id.0].fuel_left < 5.0 && Instant::now() < deadline {
+        a.pump(Duration::from_millis(500));
+    }
+    let stored = a.deployables[&barrel.id.0].fuel_left;
+    assert!(stored >= 5.0, "barrel only gathered {stored} L");
+    let thirsty = a.water;
+    a.send(&ClientMessage::UseDeployable { id: barrel.id });
+    a.pump(Duration::from_millis(500));
+    assert!(a.water > thirsty + 4.0, "drinking raised water from {thirsty} to {}", a.water);
+    assert!(a.deployables[&barrel.id.0].fuel_left < stored, "the barrel lost what was drunk");
     drop(server);
     let _ = std::fs::remove_dir_all(save);
 }

@@ -26,10 +26,14 @@ pub enum DeployableKind {
     LootCrate,
     /// Learn recipes: slot 0 holds the item to study, slot 1 the scrap.
     ResearchTable,
+    /// Collects rain (litres kept in `fuel_left`); players drink from it.
+    RainBarrel,
+    /// Bigger wooden storage.
+    LargeBox,
 }
 
 impl DeployableKind {
-    pub const ALL: [DeployableKind; 10] = [
+    pub const ALL: [DeployableKind; 12] = [
         DeployableKind::StorageBox,
         DeployableKind::Workbench,
         DeployableKind::Campfire,
@@ -40,6 +44,8 @@ impl DeployableKind {
         DeployableKind::LootBag,
         DeployableKind::LootCrate,
         DeployableKind::ResearchTable,
+        DeployableKind::RainBarrel,
+        DeployableKind::LargeBox,
     ];
 
     /// The item that places this deployable (matches `deploys` in items.ron).
@@ -55,6 +61,8 @@ impl DeployableKind {
             DeployableKind::LootBag => "loot_bag",
             DeployableKind::LootCrate => "loot_crate",
             DeployableKind::ResearchTable => "research_table",
+            DeployableKind::RainBarrel => "rain_barrel",
+            DeployableKind::LargeBox => "large_box",
         }
     }
 
@@ -84,6 +92,8 @@ impl DeployableKind {
             DeployableKind::LootBag => "Belongings",
             DeployableKind::LootCrate => "Crate",
             DeployableKind::ResearchTable => "Research Table",
+            DeployableKind::RainBarrel => "Rain Barrel",
+            DeployableKind::LargeBox => "Large Wooden Box",
         }
     }
 
@@ -97,6 +107,7 @@ impl DeployableKind {
             DeployableKind::LootBag => 36,
             DeployableKind::LootCrate => 12,
             DeployableKind::ResearchTable => 2,
+            DeployableKind::LargeBox => 36,
             DeployableKind::Campfire | DeployableKind::Furnace => 6,
             _ => 0,
         }
@@ -118,6 +129,8 @@ impl DeployableKind {
             DeployableKind::LootBag => 100.0,
             DeployableKind::LootCrate => 10_000.0,
             DeployableKind::ResearchTable => 400.0,
+            DeployableKind::RainBarrel => 200.0,
+            DeployableKind::LargeBox => 300.0,
         }
     }
 
@@ -133,6 +146,8 @@ impl DeployableKind {
             DeployableKind::LootBag => Vec3::new(0.35, 0.2, 0.35),
             DeployableKind::LootCrate => Vec3::new(0.55, 0.4, 0.4),
             DeployableKind::ResearchTable => Vec3::new(0.8, 0.45, 0.45),
+            DeployableKind::RainBarrel => Vec3::new(0.4, 0.5, 0.4),
+            DeployableKind::LargeBox => Vec3::new(0.8, 0.45, 0.45),
         }
     }
 
@@ -147,6 +162,12 @@ impl DeployableKind {
 }
 
 pub const HEAT_RADIUS: f32 = 4.5;
+/// Rain barrel capacity in litres.
+pub const BARREL_CAPACITY: f32 = 100.0;
+/// Litres a barrel gathers per second in full rain.
+pub const BARREL_FILL_RATE: f32 = 0.25;
+/// Litres (= thirst points) drunk per use.
+pub const BARREL_SIP: f32 = 25.0;
 /// Workbench recipes are available within this distance of a workbench.
 pub const STATION_RADIUS: f32 = 4.0;
 

@@ -310,6 +310,27 @@ pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
             m.blob(Vec3::new(0.0, 0.2, 0.0), Vec3::new(0.35, 0.22, 0.3), true, 0.15, [0.38, 0.3, 0.22], &mut rng, |_, _| None);
             m.cylinder(Vec3::Y * 0.38, Vec3::Y * 0.5, 0.08, 0.04, 5, [0.3, 0.24, 0.18], &mut rng, true);
         }
+        DeployableKind::RainBarrel => {
+            // Staved wooden barrel with two iron hoops and a dark open top.
+            m.surface = Surface::Wood;
+            m.grain = Some(1);
+            m.cylinder(Vec3::ZERO, Vec3::Y * 1.0, 0.36, 0.4, 12, shade(WOOD, 0.9), &mut rng, false);
+            m.grain = None;
+            m.surface = Surface::Metal;
+            for y in [0.2, 0.8] {
+                m.cylinder(Vec3::Y * y, Vec3::Y * (y + 0.06), 0.385, 0.39, 12, [0.3, 0.3, 0.31], &mut rng, false);
+            }
+            m.surface = Surface::Plain;
+            m.cylinder(Vec3::Y * 0.92, Vec3::Y * 0.93, 0.37, 0.37, 12, [0.05, 0.09, 0.11], &mut rng, true);
+        }
+        DeployableKind::LargeBox => {
+            panel(&mut m, Vec3::new(-0.8, 0.0, -0.45), Vec3::new(0.8, 0.82, 0.45), Tier::Wood, &mut rng, false);
+            cuboid(&mut m, Vec3::new(-0.82, 0.8, -0.47), Vec3::new(0.82, 0.92, 0.47), shade(WOOD, 0.75));
+            m.surface = Surface::Metal;
+            for x in [-0.72, 0.0, 0.72] {
+                cuboid(&mut m, Vec3::new(x - 0.05, 0.0, -0.47), Vec3::new(x + 0.05, 0.92, 0.47), [0.3, 0.3, 0.31]);
+            }
+        }
         DeployableKind::ResearchTable => {
             // A metal-topped desk with a lamp and scattered parts.
             m.surface = Surface::Metal;
