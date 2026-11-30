@@ -74,6 +74,10 @@ pub enum InGameMenu {
 
 /// Builds and runs the game client.
 pub fn run() {
+    if std::env::args().any(|a| a == "--eos-setup") {
+        eos_setup();
+        return;
+    }
     let settings = ClientSettings::load();
     App::new()
         .add_plugins(
@@ -148,4 +152,36 @@ fn quit_if_requested(quit: Res<QuitAfterMenu>, mut exit: MessageWriter<AppExit>)
 
 fn end_session(mut commands: Commands) {
     commands.remove_resource::<world::GameWorld>();
+}
+
+/// `corrosion --eos-setup`: creates the private EOS credentials file (if
+/// missing) and reports what is still needed.
+fn eos_setup() {
+    let Some(path) = corrosion_eos::Credentials::config_path() else {
+        eprintln!("Cannot find the config directory (HOME is not set).");
+        return;
+    };
+    if !path.exists() {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        match std::fs::write(&path, corrosion_eos::CREDENTIALS_TEMPLATE) {
+            Ok(()) => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+                }
+                println!("Created {}", path.display());
+            }
+            Err(e) => {
+                eprintln!("Cannot write {}: {e}", path.display());
+                return;
+            }
+        }
+    }
+    match corrosion_eos::check_available() {
+        Ok(_) => println!("EOS is ready: credentials found and the SDK library is present."),
+        Err(e) => println!("Not ready yet: {e}\nFill in {} (see docs/EOS.md).", path.display()),
+    }
 }

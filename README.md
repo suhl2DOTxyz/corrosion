@@ -136,7 +136,8 @@ The script only writes to `~/.local/share/applications` and `~/.local/share/icon
 
 ## Playing with friends
 
-There are three ways to play together. None of them needs an account.
+There are several ways to play together. Only the optional EOS join codes need
+any external service.
 
 ### 1. Host your single-player world
 
@@ -149,6 +150,10 @@ They can reach you in one of these ways:
 * **Same network (LAN):** your local IP, e.g. `192.168.1.20:28015`.
 * **Port forwarding:** forward UDP port 28015 on your router to your PC, then
   share your public IP.
+* **EOS join code (no port forwarding, free):** if the game has the Epic Online
+  Services SDK and credentials (see section 3), hosting also shares the world over
+  EOS. Your join code appears in the chat feed and the pause menu; friends paste
+  it into **Connect to server** instead of an address.
 * **playit.gg (no port forwarding, free):** playit gives your PC a public UDP address.
   1. Install the agent: `yay -S playit-bin` (AUR), or the installer from
      [playit.gg/download/linux](https://playit.gg/download/linux).
@@ -165,9 +170,20 @@ See below. A free always-on option is an Oracle Cloud "Always Free" ARM VM
 UDP 28015 in both the OCI security list and the VM firewall). The same
 playit.gg tunnel also works for a dedicated server at home.
 
-### 3. Epic Online Services (planned, optional)
+### 3. Epic Online Services join codes (optional)
 
-An optional EOS relay/lobby transport is planned; see [docs/EOS.md](docs/EOS.md).
+EOS provides free NAT traversal with a relay fallback. CORROSION loads the
+proprietary EOS SDK library at runtime only if it is present, so normal builds
+stay free software and need no Epic account.
+
+1. Put `libEOSSDK-Linux-Shipping.so` next to the `corrosion` binary (or in
+   `third_party/eos-sdk/SDK/Bin/` in a checkout, or point `CORROSION_EOS_LIB` at it).
+2. Run `corrosion --eos-setup` and fill in the IDs it asks for in
+   `~/.config/corrosion/eos.toml` (never commit that file).
+3. Check it works: `cargo run -p corrosion_eos --example eos_check` prints your join code.
+
+Dedicated servers: `corrosion-server --eos` prints a join code at start-up.
+Details: [docs/EOS.md](docs/EOS.md).
 
 ## Dedicated servers
 

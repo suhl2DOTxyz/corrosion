@@ -38,7 +38,8 @@ impl Plugin for NetPlugin {
                 (connection_watchdog, connecting_progress.run_if(in_state(AppState::Connecting)))
                     .run_if(resource_exists::<Session>),
             )
-            .add_systems(Update, send_movement.run_if(in_state(AppState::InGame)));
+            .add_systems(Update, send_movement.run_if(in_state(AppState::InGame)))
+            .add_systems(Update, announce_eos_code.run_if(in_state(AppState::InGame)));
     }
 }
 
@@ -222,15 +223,34 @@ fn begin_connection(
             let started = if hosting { EmbeddedServer::start_hosted(config) } else { EmbeddedServer::start(config) };
             if hosting && started.is_ok() {
                 info!("Hosting single-player world for friends on UDP port {}", settings.hosting.port);
+                if settings.hosting.eos {
+                    let game = std::net::SocketAddr::from(([127, 0, 0, 1], settings.hosting.port));
+                    match corrosion_eos::start(&settings.player.name).and_then(|()| corrosion_eos::host(game)) {
+                        Ok(()) => info!("Also sharing the world over EOS; the join code appears once logged in"),
+                        Err(e) => info!("Not sharing over EOS: {e}"),
+                    }
+                }
             }
             match started {
                 Ok(s) => (s.addr, Some(s), "singleplayer".to_string()),
                 Err(e) => return fail(format!("Could not start the world: {e}"), &mut menu_msg, &mut next),
             }
         }
-        ConnectTarget::Remote(a) => match resolve(a) {
-            Ok(addr) => (addr, None, addr.to_string()),
-            Err(e) => return fail(e, &mut menu_msg, &mut next),
+        ConnectTarget::Remote(a) => match corrosion_eos::parse_join_code(a) {
+            // An EOS join code: tunnel the normal connection through EOS P2P.
+            Some(code) => {
+                if let Err(e) = corrosion_eos::start(&settings.player.name) {
+                    return fail(format!("Cannot use EOS join codes: {e}"), &mut menu_msg, &mut next);
+                }
+                match corrosion_eos::join(&code) {
+                    Ok(local) => (local, None, format!("eos:{code}")),
+                    Err(e) => return fail(format!("EOS join failed: {e}"), &mut menu_msg, &mut next),
+                }
+            }
+            None => match resolve(a) {
+                Ok(addr) => (addr, None, addr.to_string()),
+                Err(e) => return fail(e, &mut menu_msg, &mut next),
+            },
         },
     };
 
@@ -273,6 +293,9 @@ fn end_connection(mut commands: Commands, session: Option<ResMut<Session>>, tran
     }
     commands.remove_resource::<NetcodeClientTransport>();
     commands.remove_resource::<RenetClient>();
+    if corrosion_eos::status().session != corrosion_eos::SessionState::Idle {
+        corrosion_eos::stop_session();
+    }
     if let Some(mut s) = session {
         if let Some(mut server) = s.embedded.take() {
             info!("Stopping single-player world (saving)...");
@@ -328,8 +351,18 @@ fn connection_watchdog(
         next.set(AppState::MainMenu);
         return;
     }
-    if *state.get() == AppState::Connecting && time.elapsed_secs_f64() - session.started > 15.0 {
-        menu_msg.0 = Some(format!("Could not connect to {} (timed out)", session.addr));
+    // EOS needs time to log in and punch through NATs (or fall back to a relay).
+    let eos_code = match &session.target {
+        ConnectTarget::Remote(a) => corrosion_eos::parse_join_code(a),
+        ConnectTarget::SinglePlayer => None,
+    };
+    let limit = if eos_code.is_some() { 45.0 } else { 15.0 };
+    if *state.get() == AppState::Connecting && time.elapsed_secs_f64() - session.started > limit {
+        menu_msg.0 = Some(match (eos_code, corrosion_eos::status().login) {
+            (Some(_), corrosion_eos::LoginState::Failed(e)) => format!("Could not connect over EOS: {e}"),
+            (Some(code), _) => format!("Could not reach {} over EOS (timed out)", corrosion_eos::pretty_join_code(&code)),
+            (None, _) => format!("Could not connect to {} (timed out)", session.addr),
+        });
         next.set(AppState::MainMenu);
     }
 }
@@ -399,6 +432,22 @@ fn send_movement(
     send(&mut client, &ClientMessage::Move(update));
 }
 
+/// Tells the host their EOS join code once EOS has logged in.
+fn announce_eos_code(time: Res<Time>, mut local: ResMut<crate::game_state::LocalState>, mut announced: Local<Option<String>>, mut timer: Local<f32>) {
+    *timer -= time.delta_secs();
+    if *timer > 0.0 {
+        return;
+    }
+    *timer = 1.0;
+    let status = corrosion_eos::status();
+    if let (corrosion_eos::LoginState::Ready { code }, corrosion_eos::SessionState::Hosting { .. }) = (&status.login, &status.session)
+        && announced.as_deref() != Some(code.as_str())
+    {
+        local.push_feed(format!("Friends can join with EOS code {}", corrosion_eos::pretty_join_code(code)), true);
+        *announced = Some(code.clone());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -419,3 +468,4 @@ mod tests {
         assert_eq!(parse_hex16("zz"), None);
     }
 }
+

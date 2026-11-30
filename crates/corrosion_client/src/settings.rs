@@ -146,11 +146,14 @@ pub struct HostingSettings {
     pub allow_friends: bool,
     /// UDP port to listen on when hosting.
     pub port: u16,
+    /// Also share the world over Epic Online Services (join code, no port
+    /// forwarding). Only works when the EOS SDK and credentials are present.
+    pub eos: bool,
 }
 
 impl Default for HostingSettings {
     fn default() -> Self {
-        Self { allow_friends: false, port: 28_015 }
+        Self { allow_friends: false, port: 28_015, eos: true }
     }
 }
 

@@ -19,6 +19,7 @@ corrosion_world.workspace = true
 corrosion_items.workspace = true
 corrosion_gameplay.workspace = true
 corrosion_network.workspace = true
+corrosion_eos.workspace = true
 serde.workspace = true
 toml.workspace = true
 postcard.workspace = true

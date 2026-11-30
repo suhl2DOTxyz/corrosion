@@ -1,7 +1,7 @@
 //! `corrosion-server`: headless dedicated server.
 //!
 //! Usage:
-//!   corrosion-server [--config path/to/server.toml] [--port N] [--seed N] [--save-dir DIR]
+//!   corrosion-server [--config path/to/server.toml] [--port N] [--seed N] [--save-dir DIR] [--eos]
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,6 +19,8 @@ fn main() {
         println!("  --port <port>      override UDP port");
         println!("  --seed <seed>      override world seed (new worlds only)");
         println!("  --save-dir <dir>   override save directory");
+        println!("  --eos              also accept players over Epic Online Services (join code; needs the");
+        println!("                     EOS SDK library and ~/.config/corrosion/eos.toml credentials)");
         return;
     }
 
@@ -60,8 +62,37 @@ fn main() {
         eprintln!("warning: cannot install signal handler: {e}");
     }
 
+    if args.iter().any(|a| a == "--eos") {
+        share_over_eos(&config);
+    }
+
     if let Err(e) = corrosion_server::run_dedicated(config, ShutdownSignal(flag)) {
         eprintln!("error: {e}");
         std::process::exit(1);
     }
+}
+
+/// Starts the EOS bridge towards this server's UDP port and prints the join code.
+fn share_over_eos(config: &ServerConfig) {
+    let game = std::net::SocketAddr::from(([127, 0, 0, 1], config.port));
+    if let Err(e) = corrosion_eos::start(&config.name).and_then(|()| corrosion_eos::host(game)) {
+        eprintln!("warning: not sharing over EOS: {e}");
+        return;
+    }
+    std::thread::spawn(|| {
+        for _ in 0..600 {
+            match corrosion_eos::status().login {
+                corrosion_eos::LoginState::Ready { code } => {
+                    println!("EOS join code: {}", corrosion_eos::pretty_join_code(&code));
+                    return;
+                }
+                corrosion_eos::LoginState::Failed(e) => {
+                    eprintln!("warning: EOS login failed: {e}");
+                    return;
+                }
+                _ => std::thread::sleep(std::time::Duration::from_millis(100)),
+            }
+        }
+        eprintln!("warning: EOS login timed out");
+    });
 }

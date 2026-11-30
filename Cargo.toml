@@ -30,6 +30,7 @@ corrosion_gameplay = { path = "crates/corrosion_gameplay" }
 corrosion_items = { path = "crates/corrosion_items" }
 corrosion_network = { path = "crates/corrosion_network" }
 corrosion_server = { path = "crates/corrosion_server" }
+corrosion_eos = { path = "crates/corrosion_eos" }
 corrosion_client = { path = "crates/corrosion_client" }
 
 [package]

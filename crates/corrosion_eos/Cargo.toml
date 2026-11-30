@@ -1,0 +1,22 @@
+[package]
+name = "corrosion_eos"
+description = "Optional Epic Online Services P2P bridge for CORROSION (loads the EOS SDK at runtime)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+libloading = "0.8"
+log = "0.4"
+serde.workspace = true
+toml.workspace = true
+
+# This is the only crate allowed `unsafe`: it is confined to the FFI layer that
+# talks to the EOS C SDK (see src/ffi.rs). Everything else forbids it.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+type_complexity = "allow"
+too_many_arguments = "allow"

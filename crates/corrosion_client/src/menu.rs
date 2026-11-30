@@ -154,7 +154,7 @@ fn spawn_main_menu(
                     p.spawn((text("DIRECT CONNECT", 24.0, theme::ACCENT), Node { margin: UiRect::bottom(px(16)), ..default() }));
                     p.spawn(text("Player name", 14.0, theme::TEXT_DIM));
                     p.spawn((text_input(&settings.player.name, 320.0), NameInput));
-                    p.spawn(text("Server address (host:port)", 14.0, theme::TEXT_DIM));
+                    p.spawn(text("Server address (host:port) or EOS join code", 14.0, theme::TEXT_DIM));
                     p.spawn((text_input(&last.0, 320.0), AddressInput));
                     p.spawn(menu_button("Connect")).observe(
                         |_: On<Activate>,
@@ -271,6 +271,18 @@ fn spawn_pause_menu(mut commands: Commands, session: Option<Res<Session>>) {
     commands.spawn((backdrop(), DespawnOnExit(InGameMenu::Paused))).with_children(|root| {
         root.spawn(panel()).with_children(|p| {
             p.spawn((text("PAUSED", 34.0, theme::ACCENT), Node { margin: UiRect::bottom(px(18)), ..default() }));
+            // Hosting over EOS: show the code friends need.
+            let eos = corrosion_eos::status();
+            if let corrosion_eos::SessionState::Hosting { peers } = eos.session {
+                let line = match eos.login {
+                    corrosion_eos::LoginState::Ready { code } => {
+                        format!("EOS join code: {}  ·  {peers} connected", corrosion_eos::pretty_join_code(&code))
+                    }
+                    corrosion_eos::LoginState::Failed(e) => format!("EOS unavailable: {e}"),
+                    _ => "Connecting to EOS…".to_string(),
+                };
+                p.spawn((text(&line, 14.0, theme::TEXT_DIM), Node { margin: UiRect::bottom(px(12)), ..default() }));
+            }
             p.spawn(menu_button("Resume")).observe(|_: On<Activate>, mut next: ResMut<NextState<InGameMenu>>| {
                 next.set(InGameMenu::None);
             });

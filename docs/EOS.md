@@ -1,46 +1,92 @@
-# Epic Online Services (optional relay and lobbies)
+# Epic Online Services (optional join codes)
 
-Status: **planned, not implemented.** This page records the design and what is
-needed to build it.
+Status: **implemented; needs the maintainer's EOS credentials to go live.**
+Plumbing verified on 2026-11-30 against SDK 1.20.0.3: the library loads,
+`EOS_Initialize` and `EOS_Platform_Create` succeed and Epic's backend answers
+the device-ID request (with `EOS_InvalidCredentials` for placeholder client
+credentials, as expected). A full login and P2P session need real credentials.
 
-## Why
+## What it does
 
-EOS provides free NAT traversal with a relay fallback and lobbies, so players
-behind strict NATs could join each other without port forwarding.
+EOS gives players free NAT traversal with relay fallback, so friends can join a
+hosted world without port forwarding. CORROSION uses EOS P2P purely as a
+**tunnel for its normal netcode UDP traffic**:
 
-## Design
+```
+game client --UDP--> [EOS bridge, joiner] ==EOS P2P==> [EOS bridge, host] --UDP--> game server
+```
 
-* An opt-in cargo feature `eos` on `corrosion_client` and `corrosion_server`.
-  The default build stays 100% free software and needs no Epic account.
-* A renet transport that moves packets over `EOS_P2P_SendPacket` /
-  `EOS_P2P_ReceivePacket`, in the same way `renet_steam` does for Steam. The
-  game protocol is unchanged, so only the transport layer differs.
-* Players are identified by an EOS Product User ID (device-ID login, no Epic
-  account required). Direct IP and playit.gg keep working without EOS.
-* FFI through the `eos-sys` crate (MIT/Apache bindings to the C SDK).
-* Legal: the linking exception in `LICENSE-EXCEPTIONS.md` permits conveying
-  builds that link the proprietary SDK.
+* The game protocol, connect requests, identities and the server are unchanged.
+  netcode runs in unsecure mode, so it accepts the bridge's loopback addresses.
+* Each player logs in with an anonymous **device ID** (Connect interface; no
+  Epic account). Their Product User ID (32 hex characters) is the **join code**,
+  shown as `ABCD-EF01-…`.
+* EOS P2P packets carry at most 1170 bytes while netcode packets reach ~1250
+  bytes, so the bridge splits and reassembles datagrams (`frag.rs`). The
+  integration test `join_through_a_fragmenting_relay_like_the_eos_bridge` runs
+  the same relay logic over loopback UDP with real game traffic.
+* Packets are sent unreliable/unordered; renet provides reliability as it does
+  over UDP. Relays are allowed (`EOS_RC_AllowRelays`).
+
+## Code
+
+* `crates/corrosion_eos` — the only crate that uses `unsafe` (FFI only):
+  * `ffi.rs`: hand-written declarations for the ~25 SDK functions used. Struct
+    layouts are checked by a test against values printed by a C program
+    compiled with the real headers.
+  * `service.rs`: one thread owns the SDK (it is not thread-safe): init,
+    device-ID login (creating the product user on first run), connection
+    accept, and UDP ⇄ P2P forwarding for host and join modes.
+  * `lib.rs`: credentials, join codes, and the small public API
+    (`start`, `host`, `join`, `status`, `stop_session`).
+* The SDK is **loaded at runtime** with `libloading`; nothing proprietary is
+  linked at build time. Search order: `CORROSION_EOS_LIB`, next to the
+  executable (also `lib/`, `../lib/`), `third_party/eos-sdk/SDK/Bin/`.
+* Client: hosting with "Friends can join" also shares over EOS when
+  `[hosting] eos = true` (default) and EOS is available. **Connect to server**
+  accepts a join code instead of an address. Dedicated server: `--eos`.
+
+## Setting up credentials (maintainer, once)
+
+In the [Developer Portal](https://dev.epicgames.com/portal), product **corrosion**:
+
+1. **Product Settings → SDK Download & Credentials**: copy the **Product ID**,
+   the **Sandbox ID** and the **Deployment ID** (Live sandbox for releases,
+   Dev for testing).
+2. **Product Settings → Clients**: create a client with a client policy that
+   allows the **Connect** (device ID login) and **P2P** features (the
+   "GameClient" policy type does), then copy its **Client ID** and **Client
+   Secret**.
+3. Under **Epic Account Services** nothing is required (device-ID login does not
+   use Epic accounts).
+4. Run `corrosion --eos-setup` and paste the five values into
+   `~/.config/corrosion/eos.toml`, or set `CORROSION_EOS_PRODUCT_ID`,
+   `CORROSION_EOS_SANDBOX_ID`, `CORROSION_EOS_DEPLOYMENT_ID`,
+   `CORROSION_EOS_CLIENT_ID` and `CORROSION_EOS_CLIENT_SECRET`.
+5. `cargo run -p corrosion_eos --example eos_check` should print a join code.
+
+Official builds can bake the values in by setting those environment variables
+at **build** time (`option_env!`). Never commit them: the repository is public.
+Note that an EOS "client secret" in a game client is not truly secret (anyone
+can extract it from the binary); Epic designs client policies with that in mind.
+
+## Testing P2P
+
+Two machines (or two user accounts, since a device ID belongs to a user's
+cache directory): host a world with "Friends can join" on, read the join code
+from the pause menu, and on the other machine enter it in **Connect to server**.
+The host's log shows `EOS: peer … connected`.
+
+## Legal
+
+`LICENSE-EXCEPTIONS.md` grants permission to combine CORROSION with the EOS
+SDK. The SDK itself must not be committed (`third_party/` is git-ignored);
+distribute it beside the binary under Epic's licence.
 
 ## Platform support (checked 2026-11-30)
 
 Epic's [Platforms Supported](https://dev.epicgames.com/docs/epic-online-services/platform-support)
-page lists Linux as **Fully-Supported** (tested, documented, technical support):
-any distribution with glibc >= 2.17; x86_64 for SDK >= 1.11 and ARM64 for SDK >= 1.16.4.
-The [Linux page](https://dev.epicgames.com/docs/epic-online-services/platforms/linux)
-lists no excluded interfaces apart from the Social Overlay on ARM64. Shared
-libraries: `libEOSSDK-Linux-Shipping.so` (x64), `libEOSSDK-LinuxArm64-Shipping.so` (ARM64).
-ARM64 support also lets a dedicated server use EOS on an Oracle free-tier VM.
-
-## What the maintainer must do
-
-1. Create a free organisation and product in the Epic Developer Portal and
-   download the **EOS SDK** (requires login and accepting Epic's licence).
-2. Provide a client ID and secret to official builds as environment variables
-   at build time. Never commit them to the public repository.
-3. Verify P2P with relays between two Linux machines before shipping.
-
-## Build (once implemented)
-
-```sh
-EOS_SDK_DIR=/path/to/EOS-SDK cargo build --release --features eos
-```
+page lists Linux as **Fully-Supported**: glibc >= 2.17; x86_64 (SDK >= 1.11) and
+ARM64 (SDK >= 1.16.4). Libraries: `libEOSSDK-Linux-Shipping.so` (x64),
+`libEOSSDK-LinuxArm64-Shipping.so` (ARM64), so a dedicated server on an Oracle
+free-tier ARM VM can use EOS too.

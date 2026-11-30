@@ -171,8 +171,20 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 
 ### Multiplayer hosting ✅
 - "Friends can join" setting hosts the single-player world on UDP 28015 (LAN, port forwarding
-  or playit.gg); admin commands are off while hosting. EOS planned behind a feature flag
-  (`docs/EOS.md`, `LICENSE-EXCEPTIONS.md`); Linux is a fully supported EOS platform.
+  or playit.gg); admin commands are off while hosting.
+
+### Epic Online Services join codes ✅ (awaiting credentials)
+- `crates/corrosion_eos`: SDK loaded at runtime (libloading; nothing proprietary linked),
+  hand-written FFI with layouts verified against the real headers, one service thread doing
+  device-ID login and UDP ⇄ EOS P2P forwarding with fragmentation (P2P max 1170 bytes,
+  netcode packets reach ~1230). The game protocol is untouched: EOS is just a tunnel.
+- Hosting also shares over EOS (join code in the chat feed and pause menu); Connect accepts
+  join codes; `corrosion-server --eos`; `corrosion --eos-setup` creates the private
+  credentials file; `eos_check` example verifies login.
+- Verified: SDK loads, initialises, creates the platform, Epic answers the device-ID call
+  (InvalidCredentials with placeholder credentials). Loopback relay integration test covers
+  the tunnel + fragmentation with real game traffic. A live P2P session needs the product's
+  client ID/secret (see `docs/EOS.md`).
 
 ## Current architecture
 
@@ -211,8 +223,8 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 ## Next tasks
 
-1. EOS transport behind the `eos` feature once the maintainer has downloaded the SDK and created
-   a product (see `docs/EOS.md`).
+1. Fill in EOS credentials (`corrosion --eos-setup`, `docs/EOS.md`) and test a live session
+   between two machines.
 2. Better water (waves, sky reflection), wind-swayed vegetation.
 4. World content: roads, ruins, abandoned buildings; server browser (Cloudflare Workers list).
 5. Release build + performance pass on an idle machine.

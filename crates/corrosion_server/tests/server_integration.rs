@@ -537,3 +537,77 @@ fn hosted_world_accepts_players_on_its_public_port() {
     drop(server);
     let _ = std::fs::remove_dir_all(&save);
 }
+
+/// The EOS bridge tunnels netcode datagrams through a relay that changes the
+/// addresses on both sides and splits big datagrams into P2P-sized fragments.
+/// This runs the same relay logic over loopback UDP (no EOS needed) to check
+/// that a client can join, and that real game traffic survives fragmentation.
+#[test]
+fn join_through_a_fragmenting_relay_like_the_eos_bridge() {
+    use corrosion_eos::frag::{MAX_P2P_PACKET, Reassembler, Splitter};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    let save = temp_save("relay");
+    // A long message of the day makes the Welcome message span several
+    // 1200-byte renet slices, which are too big for one EOS P2P packet.
+    let motd: String = (0..90).map(|i| format!("Welcome line {i:02}. ")).collect();
+    let server = EmbeddedServer::start(ServerConfig { motd: motd.clone(), ..config(save.clone()) }).expect("server starts");
+    let front = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let back = UdpSocket::bind("127.0.0.1:0").unwrap();
+    back.connect(server.addr).unwrap();
+    front.set_nonblocking(true).unwrap();
+    back.set_nonblocking(true).unwrap();
+    let relay_addr = front.local_addr().unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let fragmented = Arc::new(AtomicUsize::new(0));
+    let largest = Arc::new(AtomicUsize::new(0));
+    let relay = {
+        let (stop, fragmented, largest) = (Arc::clone(&stop), Arc::clone(&fragmented), Arc::clone(&largest));
+        std::thread::spawn(move || {
+            let (mut up_split, mut up_join) = (Splitter::default(), Reassembler::default());
+            let (mut down_split, mut down_join) = (Splitter::default(), Reassembler::default());
+            let mut client = None;
+            let mut buf = [0u8; 2048];
+            while !stop.load(Ordering::Relaxed) {
+                while let Ok((n, from)) = front.recv_from(&mut buf) {
+                    client = Some(from);
+                    for p in up_split.split(&buf[..n]) {
+                        assert!(p.len() <= MAX_P2P_PACKET);
+                        if let Some(d) = up_join.push(&p) {
+                            back.send(&d).unwrap();
+                        }
+                    }
+                }
+                while let Ok(n) = back.recv(&mut buf) {
+                    largest.fetch_max(n, Ordering::Relaxed);
+                    let packets = down_split.split(&buf[..n]);
+                    if packets.len() > 1 {
+                        fragmented.fetch_add(1, Ordering::Relaxed);
+                    }
+                    // Deliver fragments out of order, as P2P may.
+                    for p in packets.iter().rev() {
+                        assert!(p.len() <= MAX_P2P_PACKET);
+                        if let (Some(d), Some(c)) = (down_join.push(p), client) {
+                            front.send_to(&d, c).unwrap();
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        })
+    };
+
+    let mut c = TestClient::connect(relay_addr, "Tunneled", [0xE0; 16]);
+    c.wait_for_welcome();
+    assert!(c.inventory.is_some(), "inventory arrived through the relay");
+    assert_eq!(c.welcome.as_ref().map(|w| w.motd.as_str()), Some(motd.as_str()), "large message intact after fragmentation");
+    // The bulk world state and inventories exceed one P2P packet.
+    c.pump(Duration::from_millis(500));
+    stop.store(true, Ordering::Relaxed);
+    relay.join().unwrap();
+    eprintln!("largest datagram {} bytes, {} fragmented", largest.load(Ordering::Relaxed), fragmented.load(Ordering::Relaxed));
+    assert!(fragmented.load(Ordering::Relaxed) > 0, "no datagram needed fragmenting; test does not cover the split path");
+    drop(server);
+    let _ = std::fs::remove_dir_all(save);
+}

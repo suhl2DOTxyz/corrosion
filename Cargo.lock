@@ -2404,12 +2404,23 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "bevy_renet",
+ "corrosion_eos",
  "corrosion_gameplay",
  "corrosion_items",
  "corrosion_network",
  "corrosion_server",
  "corrosion_shared",
  "corrosion_world",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "corrosion_eos"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "log",
  "serde",
  "toml",
 ]
@@ -2452,6 +2463,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "bevy_renet",
+ "corrosion_eos",
  "corrosion_gameplay",
  "corrosion_items",
  "corrosion_network",
