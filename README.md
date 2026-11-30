@@ -119,6 +119,14 @@ cargo build --release
 
 The script only writes to `~/.local/share/applications` and `~/.local/share/icons`.
 
+### Disk space
+
+Rust keeps every build artifact it ever produced in `target/`, so after a lot of
+development it can grow to 15-20 GB (the game itself is under 100 MB).
+`./tools/clean-build-cache.sh` removes the stale copies of CORROSION's own crates
+and the incremental cache but keeps the compiled dependencies, so the next build
+only takes about a minute. `cargo clean` removes everything.
+
 ## Controls
 
 | Input | Action |
