@@ -48,6 +48,7 @@ pub const LC_ALL_CATEGORIES: i32 = 0x7fff_ffff;
 pub const LOG_ERROR: i32 = 200;
 pub const LOG_WARNING: i32 = 300;
 pub const LOG_INFO: i32 = 400;
+pub const LOG_VERBOSE: i32 = 500;
 pub const SOCKETNAME_SIZE: usize = 33;
 pub const PRODUCTUSERID_MAX_LENGTH: usize = 32;
 

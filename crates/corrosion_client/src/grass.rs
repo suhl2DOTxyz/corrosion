@@ -88,7 +88,7 @@ fn build_grass(wg: &WorldGen, coord: ChunkCoord, blocked: &[(Vec2, f32)]) -> Opt
             if rng.next_f32() > d || s.height < WATER_LEVEL + 0.3 {
                 continue;
             }
-            if blocked.iter().any(|(c, r)| c.distance(Vec2::new(x, z)) < *r) {
+            if blocked.iter().any(|(c, r)| c.distance(Vec2::new(x, z)) < *r) || wg.ruins().site_at(x, z).is_some() {
                 continue;
             }
             let n = wg.ground_normal(x, z);

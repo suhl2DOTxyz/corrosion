@@ -303,7 +303,7 @@ pub fn generate_chunk_objects(wg: &WorldGen, coord: ChunkCoord) -> Vec<WorldObje
             let x = origin.x + (cx as f32 + rng.range(0.15, 0.85)) * CELL;
             let z = origin.y + (cz as f32 + rng.range(0.15, 0.85)) * CELL;
             let s = wg.sample(x, z);
-            if s.height < WATER_LEVEL + 0.35 {
+            if s.height < WATER_LEVEL + 0.35 || wg.ruins().site_at(x, z).is_some() {
                 continue;
             }
             let warm = s.temperature > 0.55;

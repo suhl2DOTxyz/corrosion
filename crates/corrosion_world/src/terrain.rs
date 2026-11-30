@@ -221,6 +221,11 @@ fn ground_layers(wg: &WorldGen, x: f32, z: f32, h: f32, normal_y: f32, blur: f32
         let snow = smoothstep(snow_line, snow_line + 8.0, h) * smoothstep(0.62, 0.8, normal_y);
         lerp_to(&mut w, LAYER_SNOW, snow);
     }
+    // Trampled dirt around ruins.
+    let dirt = wg.ruins().dirt(x, z);
+    if dirt > 0.0 {
+        lerp_to(&mut w, LAYER_MUD, dirt * 0.7);
+    }
     // Exposed rock on steep slopes (snow does not stick to cliffs either).
     let cliff = smoothstep(0.82, 0.68, normal_y);
     lerp_to(&mut w, LAYER_ROCK, cliff);

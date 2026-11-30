@@ -664,10 +664,28 @@ fn drive(
                 info!("AUTOTEST snowfall: {:?} falling {:.2}", weather.precipitation, weather.falling());
                 at.check(snowing, "precipitation falls as snow in the snowfields");
                 shot(&mut at, "snowfall");
-                chat(&mut client, "/weather auto");
+                chat(&mut client, "/weather clear");
                 chat(&mut client, "/time 10");
             }
-            if at.timer > 36.0 {
+            // Visit a ruin.
+            let ruin = world.generator.ruins().sites.first().map(|r| r.center);
+            if let Some(center) = ruin {
+                let stand = center + Vec3::new(-13.0, 0.0, -13.0);
+                if once(&mut at, 8, 36.0) {
+                    send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", stand.x, stand.z)));
+                }
+                if at.timer > 36.5 {
+                    let to = center + Vec3::Y * 1.0 - (pos + Vec3::Y * 1.65);
+                    look.yaw = (-to.x).atan2(-to.z);
+                    look.pitch = 0.0;
+                }
+                if once(&mut at, 9, 42.0) {
+                    at.check(pos.distance(stand) < 6.0, "teleported next to a ruin");
+                    shot(&mut at, "ruin");
+                    chat(&mut client, "/weather auto");
+                }
+            }
+            if at.timer > 42.5 {
                 next_step(&mut at);
             }
         }

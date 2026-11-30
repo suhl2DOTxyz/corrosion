@@ -27,6 +27,7 @@ pub mod net;
 pub mod objects;
 pub mod player;
 pub mod remote;
+pub mod ruins_view;
 pub mod settings;
 pub mod settings_menu;
 pub mod sky;
@@ -123,7 +124,7 @@ pub fn run() {
             grass::GrassPlugin,
             audio::AudioPlugin,
         ))
-        .add_plugins((weather::WeatherPlugin, sky::SkyPlugin, water::WaterPlugin, browser::BrowserPlugin))
+        .add_plugins((weather::WeatherPlugin, sky::SkyPlugin, water::WaterPlugin, browser::BrowserPlugin, ruins_view::RuinsViewPlugin))
         .add_systems(OnEnter(AppState::InGame), spawn_local_player)
         .init_resource::<QuitAfterMenu>()
         .add_systems(OnEnter(AppState::MainMenu), (end_session, quit_if_requested).chain().after(net::NetPlugin::end_connection_set()))

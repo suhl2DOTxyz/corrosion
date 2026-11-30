@@ -58,9 +58,16 @@ pub struct WorldGen {
     detail: Simplex2,
     temperature: Simplex2,
     moisture: Simplex2,
+    /// Ruins, laid out on first use (they depend on the terrain).
+    ruins: std::sync::OnceLock<std::sync::Arc<crate::ruins::Ruins>>,
 }
 
 impl WorldGen {
+    /// Abandoned ruins of this world (generated once, then cached).
+    pub fn ruins(&self) -> &crate::ruins::Ruins {
+        self.ruins.get_or_init(|| std::sync::Arc::new(crate::ruins::Ruins::generate(self)))
+    }
+
     pub fn new(settings: WorldSettings) -> Self {
         let s = settings.seed;
         let n = |salt: u64| Simplex2::new(splitmix64(s ^ splitmix64(salt)));
@@ -75,6 +82,7 @@ impl WorldGen {
             detail: n(7),
             temperature: n(8),
             moisture: n(9),
+            ruins: std::sync::OnceLock::new(),
         }
     }
 

@@ -97,6 +97,7 @@ impl CollisionWorld for WorldCollision<'_> {
                 }
             }
         });
+        self.generator.ruins().shapes_in(min, max, out);
         if let Some(extra) = self.extra {
             extra.collect(min, max, out);
         }
@@ -120,15 +121,17 @@ impl WorldCollision<'_> {
                 best = Some((hit, HitTarget::Object(o.id)));
             }
         });
+        // Ruin walls and player structures both count as `Extra`.
+        let mut shapes = Vec::new();
+        self.generator.ruins().shapes_in(min - Vec3::splat(1.0), maxp + Vec3::splat(1.0), &mut shapes);
         if let Some(extra) = self.extra {
-            let mut shapes = Vec::new();
             extra.collect(min - Vec3::splat(1.0), maxp + Vec3::splat(1.0), &mut shapes);
-            for s in shapes {
-                if let Some(hit) = ray_shape(origin, dir, limit(&best), &s)
-                    && hit.distance < limit(&best)
-                {
-                    best = Some((hit, HitTarget::Extra));
-                }
+        }
+        for s in shapes {
+            if let Some(hit) = ray_shape(origin, dir, limit(&best), &s)
+                && hit.distance < limit(&best)
+            {
+                best = Some((hit, HitTarget::Extra));
             }
         }
         best

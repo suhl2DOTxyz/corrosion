@@ -375,11 +375,6 @@ fn local_udp() -> Result<UdpSocket, String> {
 }
 
 fn run(api: &'static Api, creds: &Credentials, display_name: &str, cache: &std::path::Path, rx: Receiver<Command>) -> Result<(), String> {
-    // SAFETY: plain FFI calls with valid arguments.
-    unsafe {
-        (api.Logging_SetCallback)(on_log);
-        (api.Logging_SetLogLevel)(ffi::LC_ALL_CATEGORIES, ffi::LOG_WARNING);
-    }
     let product = cstring("CORROSION")?;
     let version = cstring(env!("CARGO_PKG_VERSION"))?;
     let init = ffi::InitializeOptions {
@@ -397,6 +392,14 @@ fn run(api: &'static Api, creds: &Credentials, display_name: &str, cache: &std::
     let r = unsafe { (api.Initialize)(&init) };
     if r != ffi::SUCCESS {
         return Err(format!("EOS_Initialize failed: {}", api.result_name(r)));
+    }
+    // Logging can only be configured once the SDK is initialised.
+    // SAFETY: plain FFI calls with valid arguments.
+    unsafe {
+        (api.Logging_SetCallback)(on_log);
+        // CORROSION_EOS_VERBOSE=1 shows the SDK's detailed log (for diagnosing setup problems).
+        let level = if std::env::var_os("CORROSION_EOS_VERBOSE").is_some() { ffi::LOG_VERBOSE } else { ffi::LOG_WARNING };
+        (api.Logging_SetLogLevel)(ffi::LC_ALL_CATEGORIES, level);
     }
     let _ = std::fs::create_dir_all(cache);
     let (product_id, sandbox, deployment) = (cstring(&creds.product_id)?, cstring(&creds.sandbox_id)?, cstring(&creds.deployment_id)?);
