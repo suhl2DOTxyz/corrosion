@@ -9,6 +9,7 @@
 import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::alpha_discard,
+    mesh_view_bindings as view_bindings,
 };
 
 @if(PREPASS_PIPELINE)
@@ -23,7 +24,7 @@ import bevy_pbr::render::{
 };
 
 struct TerrainParams {
-    // x: rain wetness 0..1, y: unused, z: macro variation scale, w: normal map strength
+    // x: rain wetness 0..1, y: detail (1 full, 0 cheap: Low quality), z: macro variation scale, w: normal map strength
     scales: vec4<f32>,
 }
 
@@ -55,6 +56,11 @@ fn fragment(
     // skips absent layers per pixel, so it must use explicit gradients.
     let dx = dpdx(w);
     let dy = dpdy(w);
+    // Normal maps are invisible far away; the cheap path (Low quality) skips
+    // them and the anti-tiling sample everywhere.
+    let cam_dist = length(in.world_position.xyz - view_bindings::view.world_position.xyz);
+    let full = terrain.scales.y > 0.5;
+    let use_normals = full && cam_dist < 150.0;
 
     // Layer weights.
     var weights = array<f32, 6>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
@@ -99,17 +105,25 @@ fn fragment(
             let cy = textureSampleGrad(albedo_array, albedo_sampler, w.xz * s, i, gxz.xy, gxz.zw).rgb;
             let cz = textureSampleGrad(albedo_array, albedo_sampler, vec2<f32>(w.x, -w.y) * s, i, vec2<f32>(dx.x, -dx.y) * s, vec2<f32>(dy.x, -dy.y) * s).rgb;
             c = cx * tri.x + cy * tri.y + cz * tri.z;
-            let ny = textureSampleGrad(normal_array, normal_sampler, w.xz * s, i, gxz.xy, gxz.zw).xyz * 2.0 - 1.0;
-            tn = mix(vec3<f32>(0.0, 0.0, 1.0), ny, tri.y);
+            tn = vec3<f32>(0.0, 0.0, 1.0);
+            if (use_normals) {
+                let ny = textureSampleGrad(normal_array, normal_sampler, w.xz * s, i, gxz.xy, gxz.zw).xyz * 2.0 - 1.0;
+                tn = mix(tn, ny, tri.y);
+            }
         } else {
             let uv = w.xz * s;
-            let near = textureSampleGrad(albedo_array, albedo_sampler, uv, i, gxz.xy, gxz.zw).rgb;
-            // A second, rotated and larger sample breaks visible repetition.
-            let rot = mat2x2<f32>(0.83, 0.55, -0.55, 0.83) * 0.31;
-            let uv2 = rot * uv + vec2<f32>(0.37, 0.11);
-            let far = textureSampleGrad(albedo_array, albedo_sampler, uv2, i, rot * gxz.xy, rot * gxz.zw).rgb;
-            c = mix(near, far, 0.35);
-            tn = textureSampleGrad(normal_array, normal_sampler, uv, i, gxz.xy, gxz.zw).xyz * 2.0 - 1.0;
+            c = textureSampleGrad(albedo_array, albedo_sampler, uv, i, gxz.xy, gxz.zw).rgb;
+            if (full) {
+                // A second, rotated and larger sample breaks visible repetition.
+                let rot = mat2x2<f32>(0.83, 0.55, -0.55, 0.83) * 0.31;
+                let uv2 = rot * uv + vec2<f32>(0.37, 0.11);
+                let far = textureSampleGrad(albedo_array, albedo_sampler, uv2, i, rot * gxz.xy, rot * gxz.zw).rgb;
+                c = mix(c, far, 0.35);
+            }
+            tn = vec3<f32>(0.0, 0.0, 1.0);
+            if (use_normals) {
+                tn = textureSampleGrad(normal_array, normal_sampler, uv, i, gxz.xy, gxz.zw).xyz * 2.0 - 1.0;
+            }
         }
         albedo += c * wt;
         tnormal += tn * wt;

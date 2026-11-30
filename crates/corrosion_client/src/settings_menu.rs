@@ -48,6 +48,7 @@ enum Opt {
     Ambient,
     UiVolume,
     HostFriends,
+    HostEos,
 }
 
 const RESOLUTIONS: [[u32; 2]; 7] = [[1280, 720], [1366, 768], [1600, 900], [1920, 1080], [2560, 1080], [2560, 1440], [3840, 2160]];
@@ -85,6 +86,7 @@ fn adjust(opt: Opt, delta: i32, s: &mut ClientSettings) {
         Opt::Ambient => s.audio.ambient_volume = ((s.audio.ambient_volume + 0.1 * d) * 10.0).round().clamp(0.0, 10.0) / 10.0,
         Opt::UiVolume => s.audio.ui_volume = ((s.audio.ui_volume + 0.1 * d) * 10.0).round().clamp(0.0, 10.0) / 10.0,
         Opt::HostFriends => s.hosting.allow_friends = !s.hosting.allow_friends,
+        Opt::HostEos => s.hosting.eos = !s.hosting.eos,
     }
 }
 
@@ -125,6 +127,11 @@ fn value_text(opt: Opt, s: &ClientSettings) -> String {
                 "Off".into()
             }
         }
+        Opt::HostEos => match (s.hosting.eos, corrosion_eos::check_available()) {
+            (false, _) => "Off".into(),
+            (true, Ok(_)) => "On (join code)".into(),
+            (true, Err(_)) => "On (EOS not set up)".into(),
+        },
     }
 }
 
@@ -146,6 +153,7 @@ fn label(opt: Opt) -> &'static str {
         Opt::Ambient => "Ambient volume",
         Opt::UiVolume => "Interface volume",
         Opt::HostFriends => "Friends can join",
+        Opt::HostEos => "Share over EOS",
     }
 }
 
@@ -233,6 +241,7 @@ fn open_close(
                         cols.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
                             section(c, "SINGLE PLAYER");
                             option_row(c, Opt::HostFriends, &s);
+                            option_row(c, Opt::HostEos, &s);
                             c.spawn(text("Applies next time you press Play. See README: playit.gg", 12.0, theme::TEXT_DIM));
                             section(c, "MOUSE");
                             for o in [Opt::Sensitivity, Opt::InvertY] {

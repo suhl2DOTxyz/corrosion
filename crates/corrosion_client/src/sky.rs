@@ -103,6 +103,10 @@ impl Material for SkyMaterial {
 pub struct SkyDome;
 
 fn spawn_sky(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<SkyMaterial>>, mut images: ResMut<Assets<Image>>) {
+    // Performance A/B switch (the clear colour then shows the horizon colour).
+    if std::env::var_os("CORROSION_PERF_NO_SKY").is_some() {
+        return;
+    }
     let noise = images.add(crate::terrain::generate_detail_texture(256, 0x5C1_0D5));
     commands.spawn((
         SkyDome,

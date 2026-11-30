@@ -10,6 +10,7 @@
 import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::alpha_discard,
+    mesh_view_bindings as view_bindings,
 };
 
 @if(PREPASS_PIPELINE)
@@ -31,7 +32,7 @@ var detail_sampler: sampler;
 var normal_array: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103)
 var normal_sampler: sampler;
-// x: rain wetness 0..1.
+// x: rain wetness 0..1, y: normal maps (1 on, 0 off: Low quality).
 @group(constants::MATERIAL_BIND_GROUP) @binding(104)
 var<uniform> surface_params: vec4<f32>;
 
@@ -65,12 +66,15 @@ fn fragment(
     let duv1 = dpdx(tuv);
     let duv2 = dpdy(tuv);
     let detail = textureSampleGrad(detail_array, detail_sampler, tuv, layer, duv1, duv2).rgb * (1.0 / 0.3);
-    let tn = textureSampleGrad(normal_array, normal_sampler, tuv, layer, duv1, duv2).xyz * 2.0 - 1.0;
+    // Normal-map detail is invisible beyond a few dozen metres.
+    let use_normals = surface_params.y > 0.5 && length(p - view_bindings::view.world_position.xyz) < 70.0;
 
     if (s > 0) {
         pbr_input.material.base_color = vec4<f32>(pbr_input.material.base_color.rgb * detail, 1.0);
         pbr_input.material.perceptual_roughness = roughness[s];
 
+        if (use_normals) {
+        let tn = textureSampleGrad(normal_array, normal_sampler, tuv, layer, duv1, duv2).xyz * 2.0 - 1.0;
         // Cotangent frame (Schüler): T follows +U, B follows +V.
         let n = pbr_input.N;
         let dp2perp = cross(dp2, n);
@@ -81,6 +85,7 @@ fn fragment(
         // OpenGL-style normal maps: green points towards decreasing V.
         let k = bump[s];
         pbr_input.N = normalize((t * tn.x - b * tn.y) * inv * k + n * max(tn.z, 0.2));
+        }
     }
 
     // Rain: wet surfaces darken and turn glossy, upward faces most.

@@ -54,6 +54,9 @@ pub type WaterMat = ExtendedMaterial<StandardMaterial, WaterExtension>;
 pub struct SeaMaterial(pub Handle<WaterMat>);
 
 fn spawn_sea(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<WaterMat>>, mut images: ResMut<Assets<Image>>) {
+    if std::env::var_os("CORROSION_PERF_NO_WATER").is_some() {
+        return;
+    }
     let noise = images.add(crate::terrain::generate_detail_texture(256, 0x5EA_5EA));
     let material = materials.add(ExtendedMaterial {
         base: StandardMaterial {

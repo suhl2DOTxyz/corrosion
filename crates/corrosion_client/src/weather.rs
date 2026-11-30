@@ -291,6 +291,9 @@ fn cylinder_mesh(radius: f32, half_height: f32, columns_per_metre: f32) -> Mesh 
 }
 
 fn spawn_rain(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<RainMaterial>>) {
+    if std::env::var_os("CORROSION_PERF_NO_RAIN").is_some() {
+        return;
+    }
     for (index, radius) in RAIN_RADII.into_iter().enumerate() {
         commands.spawn((
             RainLayer { radius, index: index as u32 },
@@ -345,29 +348,37 @@ fn update_rain(
     }
 }
 
-/// Darkens and glosses terrain and objects while they are wet.
+/// Darkens and glosses terrain and objects while they are wet, and applies
+/// the texture detail level of the quality preset.
 fn wet_surfaces(
     state: Res<WeatherState>,
+    settings: Res<ClientSettings>,
     terrain: Option<Res<crate::terrain::TerrainMaterial>>,
     objects: Option<Res<crate::objects::ObjectMaterial>>,
     mut terrain_mats: ResMut<Assets<crate::terrain::TerrainMaterialType>>,
     mut object_mats: ResMut<Assets<crate::objects::ObjectMat>>,
-    mut applied: Local<f32>,
+    mut applied: Local<Option<(f32, f32)>>,
 ) {
     let wet = (state.wetness * 50.0).round() / 50.0;
-    if (wet - *applied).abs() < 0.01 {
+    let detail = if settings.graphics.quality == Quality::Low { 0.0 } else { 1.0 };
+    if let Some((w, d)) = *applied
+        && (wet - w).abs() < 0.01
+        && d == detail
+    {
         return;
     }
-    *applied = wet;
+    *applied = Some((wet, detail));
     if let Some(t) = terrain
         && let Some(mut m) = terrain_mats.get_mut(&t.0)
     {
         m.extension.scales.x = wet;
+        m.extension.scales.y = detail;
     }
     if let Some(o) = objects
         && let Some(mut m) = object_mats.get_mut(&o.0)
     {
         m.extension.params.x = wet;
+        m.extension.params.y = detail;
     }
 }
 

@@ -177,6 +177,13 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - "Friends can join" setting hosts the single-player world on UDP 28015 (LAN, port forwarding
   or playit.gg); admin commands are off while hosting.
 
+### Optimisation pass (release build, idle machine) ✅
+- Release autotest ≈ 47.6 FPS avg (Medium, 1600×900, Intel UHD): GPU-bound, same as debug.
+  A/B switches `CORROSION_PERF_NO_SKY / NO_WATER / NO_RAIN`: sky ≈ 1.6 FPS, water ≈ 0.5, rain ≈ 0.4.
+- Normal maps skipped where invisible (terrain > 150 m, objects > 70 m); Low quality uses
+  one sample per terrain layer and no normal maps. Debug autotest 45.8 → 49.2 FPS avg.
+- Settings: "Share over EOS" toggle next to "Friends can join".
+
 ### Epic Online Services join codes ✅ (awaiting credentials)
 - `crates/corrosion_eos`: SDK loaded at runtime (libloading; nothing proprietary linked),
   hand-written FFI with layouts verified against the real headers, one service thread doing

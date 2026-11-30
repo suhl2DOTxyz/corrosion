@@ -116,7 +116,7 @@ fn setup_models(mut commands: Commands, mut materials: ResMut<Assets<ObjectMat>>
     info!("Built surface texture arrays in {:?}", started.elapsed());
     commands.insert_resource(ObjectMaterial(materials.add(ExtendedMaterial {
         base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.88, reflectance: 0.12, ..default() },
-        extension: SurfaceExtension { detail: images.add(detail), normals: images.add(normals), params: Vec4::ZERO },
+        extension: SurfaceExtension { detail: images.add(detail), normals: images.add(normals), params: Vec4::new(0.0, 1.0, 0.0, 0.0) },
     })));
 }
 

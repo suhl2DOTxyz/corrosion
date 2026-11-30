@@ -336,7 +336,7 @@ fn create_terrain_material(
     let material = materials.add(ExtendedMaterial {
         base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.93, reflectance: 0.2, ..default() },
         // Macro tonal patches every 140 m; normal map strength 0.9.
-        extension: TerrainExtension { scales: Vec4::new(0.0, 0.0, 1.0 / 140.0, 0.9), noise, albedo: images.add(albedo), normals: images.add(normals) },
+        extension: TerrainExtension { scales: Vec4::new(0.0, 1.0, 1.0 / 140.0, 0.9), noise, albedo: images.add(albedo), normals: images.add(normals) },
     });
     commands.insert_resource(TerrainMaterial(material));
 }
