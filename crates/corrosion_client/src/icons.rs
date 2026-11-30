@@ -174,46 +174,98 @@ fn pictogram(shape: &str, p: Col, s: Col) -> Vec<(Prim, Col)> {
     }
 }
 
-/// Rasterises a pictogram to RGBA8 (sRGB) pixels.
+/// Square dilation of a coverage mask by `r` pixels (separable max filter).
+fn dilate(mask: &[bool], n: usize, r: usize) -> Vec<bool> {
+    let mut tmp = vec![false; n * n];
+    for y in 0..n {
+        for x in 0..n {
+            let lo = x.saturating_sub(r);
+            let hi = (x + r).min(n - 1);
+            tmp[y * n + x] = (lo..=hi).any(|xx| mask[y * n + xx]);
+        }
+    }
+    let mut out = vec![false; n * n];
+    for y in 0..n {
+        let lo = y.saturating_sub(r);
+        let hi = (y + r).min(n - 1);
+        for x in 0..n {
+            out[y * n + x] = (lo..=hi).any(|yy| tmp[yy * n + x]);
+        }
+    }
+    out
+}
+
+/// Rasterises a pictogram to RGBA8 (sRGB) pixels: flat layers, then diagonal
+/// light shading, dark seams between parts, a dark outline and a soft shadow.
 pub fn rasterize(shape: &str, primary: Col, secondary: Col) -> Vec<u8> {
     let layers = pictogram(shape, primary, secondary);
-    let n = ICON_SIZE * SS;
-    let mut buf = vec![[0.0f32; 4]; (n * n) as usize];
-    let shadow = 0.025;
-    for pass in 0..2 {
-        for (prim, col) in &layers {
-            // Pure black layers are erasers (used to cut shapes, e.g. the bow arc).
-            let eraser = *col == [0.0, 0.0, 0.0];
-            for y in 0..n {
-                for x in 0..n {
-                    let (fx, fy) = ((x as f32 + 0.5) / n as f32, (y as f32 + 0.5) / n as f32);
-                    let px = &mut buf[(y * n + x) as usize];
-                    if pass == 0 {
-                        if !eraser && contains(*prim, fx - shadow, fy - shadow) {
-                            *px = [0.0, 0.0, 0.0, 0.55];
-                        }
-                    } else if contains(*prim, fx, fy) {
-                        *px = if eraser { [0.0; 4] } else { [col[0], col[1], col[2], 1.0] };
+    let n = (ICON_SIZE * SS) as usize;
+    // Fit the artwork inside a margin so the outline and shadow are not clipped.
+    let margin = 0.06;
+    let to_unit = |v: usize| -margin + (v as f32 + 0.5) / n as f32 * (1.0 + 2.0 * margin);
+    let mut color = vec![[0.0f32; 3]; n * n];
+    let mut layer = vec![u8::MAX; n * n];
+    for (li, (prim, col)) in layers.iter().enumerate() {
+        let eraser = *col == [0.0, 0.0, 0.0];
+        for y in 0..n {
+            let fy = to_unit(y);
+            for x in 0..n {
+                if contains(*prim, to_unit(x), fy) {
+                    let i = y * n + x;
+                    if eraser {
+                        layer[i] = u8::MAX;
+                    } else {
+                        layer[i] = li as u8;
+                        color[i] = *col;
                     }
                 }
             }
         }
     }
+    let mask: Vec<bool> = layer.iter().map(|l| *l != u8::MAX).collect();
+    let outline = dilate(&mask, n, (SS as usize * 3) / 2);
+    let shadow_off = SS as usize * 2;
+    let mut buf = vec![[0.0f32; 4]; n * n];
+    for y in 0..n {
+        for x in 0..n {
+            let i = y * n + x;
+            if mask[i] {
+                // Light from the top-left.
+                let k = 1.2 - 0.42 * ((x + y) as f32 / (2 * n) as f32);
+                // Seams where two different parts meet.
+                let seam = [(1i32, 0i32), (0, 1), (-1, 0), (0, -1)].iter().any(|(dx, dy)| {
+                    let (xx, yy) = (x as i32 + dx * 3, y as i32 + dy * 3);
+                    xx >= 0 && yy >= 0 && (xx as usize) < n && (yy as usize) < n && {
+                        let j = yy as usize * n + xx as usize;
+                        mask[j] && layer[j] != layer[i]
+                    }
+                });
+                let k = if seam { k * 0.72 } else { k };
+                let c = color[i];
+                buf[i] = [(c[0] * k).min(1.0), (c[1] * k).min(1.0), (c[2] * k).min(1.0), 1.0];
+            } else if outline[i] {
+                buf[i] = [0.07, 0.06, 0.05, 0.95];
+            } else if x >= shadow_off && y >= shadow_off && outline[(y - shadow_off) * n + (x - shadow_off)] {
+                buf[i] = [0.0, 0.0, 0.0, 0.35];
+            }
+        }
+    }
     // Downsample with a box filter (premultiplied alpha).
+    let ss = SS as usize;
     let mut out = Vec::with_capacity((ICON_SIZE * ICON_SIZE * 4) as usize);
-    for y in 0..ICON_SIZE {
-        for x in 0..ICON_SIZE {
+    for y in 0..ICON_SIZE as usize {
+        for x in 0..ICON_SIZE as usize {
             let mut acc = [0.0f32; 4];
-            for sy in 0..SS {
-                for sx in 0..SS {
-                    let p = buf[((y * SS + sy) * n + x * SS + sx) as usize];
+            for sy in 0..ss {
+                for sx in 0..ss {
+                    let p = buf[(y * ss + sy) * n + x * ss + sx];
                     acc[0] += p[0] * p[3];
                     acc[1] += p[1] * p[3];
                     acc[2] += p[2] * p[3];
                     acc[3] += p[3];
                 }
             }
-            let a = acc[3] / (SS * SS) as f32;
+            let a = acc[3] / (ss * ss) as f32;
             let inv = if acc[3] > 0.0 { 1.0 / acc[3] } else { 0.0 };
             for channel in &acc[..3] {
                 out.push(((channel * inv).clamp(0.0, 1.0) * 255.0) as u8);

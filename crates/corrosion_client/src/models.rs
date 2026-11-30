@@ -138,12 +138,17 @@ impl MeshBuilder {
 
     /// Appends `other` transformed by yaw rotation, uniform scale and translation.
     pub fn append_transformed(&mut self, other: &MeshBuilder, translation: Vec3, yaw: f32, scale: f32) {
+        self.append_tinted(other, translation, yaw, scale, [1.0, 1.0, 1.0]);
+    }
+
+    /// Like `append_transformed`, multiplying vertex colours by `tint` (linear).
+    pub fn append_tinted(&mut self, other: &MeshBuilder, translation: Vec3, yaw: f32, scale: f32, tint: [f32; 3]) {
         let rot = Mat3::from_rotation_y(yaw);
         let base = self.positions.len() as u32;
         self.positions
             .extend(other.positions.iter().map(|p| (rot * Vec3::from(*p) * scale + translation).to_array()));
         self.normals.extend(other.normals.iter().map(|n| (rot * Vec3::from(*n)).to_array()));
-        self.colors.extend_from_slice(&other.colors);
+        self.colors.extend(other.colors.iter().map(|c| [c[0] * tint[0], c[1] * tint[1], c[2] * tint[2], c[3]]));
         self.indices.extend(other.indices.iter().map(|i| i + base));
     }
 }
@@ -419,6 +424,21 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
     m
 }
 
+/// Per-instance colour variation so neighbouring objects of one kind differ.
+fn instance_tint(o: &WorldObject) -> [f32; 3] {
+    let h = corrosion_shared::rng::splitmix64(o.id.0);
+    let r = |shift: u32| ((h >> shift) & 0xFF) as f32 / 255.0;
+    let bright = 0.82 + 0.3 * r(0);
+    match o.kind.class() {
+        corrosion_world::objects::ObjectClass::Rock => [bright, bright, bright * (0.96 + 0.08 * r(8))],
+        // Vegetation drifts between yellowish and bluish greens.
+        _ => {
+            let hue = r(16) - 0.5;
+            [bright * (1.0 + hue * 0.25), bright * (1.0 + hue * 0.08), bright * (1.0 - hue * 0.3)]
+        }
+    }
+}
+
 /// All object models, indexed by kind, variant and LOD.
 pub struct ModelLibrary {
     models: HashMap<(ObjectKind, u8, u8), MeshBuilder>,
@@ -450,7 +470,7 @@ impl ModelLibrary {
                 continue;
             }
             let model = self.get(o.kind, o.variant, lod);
-            out.append_transformed(model, o.position - origin, o.yaw, o.scale);
+            out.append_tinted(model, o.position - origin, o.yaw, o.scale, instance_tint(o));
         }
         out
     }

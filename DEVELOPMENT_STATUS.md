@@ -109,6 +109,22 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - Client: connect flow (single player or direct IP), snapshot interpolation of remote players
   (animated low-poly figures) and dropped items, disconnect handling.
 
+### Visual pass ✅
+- Terrain shader (`crates/corrosion_client/src/shaders/terrain.wesl`, embedded in the binary):
+  `ExtendedMaterial<StandardMaterial, TerrainExtension>` with detail at four scales (0.7 m, 3.5 m,
+  23 m, 140 m) to hide tiling, triplanar rock strata on cliffs, glossier wet sand at the waterline.
+- Grass near the camera (`grass.rs`): shadowless merged blades per chunk, biome-dependent density
+  and colour, cleared under buildings; radius 0 / 48 / 72 / 100 m by quality preset.
+- Per-instance colour variation for trees, plants and rocks.
+- Item icons: outlines, diagonal lighting, part seams, drop shadow
+  (`cargo run -p corrosion_client --example icon_sheet -- icons.ppm` renders a review sheet).
+- Measured on an idle machine after these changes: 57 FPS avg (vsync-capped), Intel UHD, debug build.
+
+### Multiplayer hosting ✅
+- "Friends can join" setting hosts the single-player world on UDP 28015 (LAN, port forwarding
+  or playit.gg); admin commands are off while hosting. EOS planned behind a feature flag
+  (`docs/EOS.md`, `LICENSE-EXCEPTIONS.md`); Linux is a fully supported EOS platform.
+
 ## Current architecture
 
 See `docs/ARCHITECTURE.md`. Crate graph:
@@ -146,10 +162,9 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 ## Next tasks
 
-1. Optional Epic Online Services relay/lobbies behind a cargo feature + AGPL linking exception
-   (check EOS P2P Linux support first); document playit.gg for hosting without port forwarding.
-2. Visual pass: better models, ground textures (terrain shader), item icons.
-3. Phase 7: audio (procedural placeholder sounds), weather (rain, fog, wind), sky, grass.
+1. EOS transport behind the `eos` feature once the maintainer has downloaded the SDK and created
+   a product (see `docs/EOS.md`).
+2. Phase 7: audio (procedural placeholder sounds), weather (rain, fog, wind), sky, grass.
 4. World content: roads, ruins, abandoned buildings; server browser (Cloudflare Workers list).
 5. Release build + performance pass on an idle machine.
 

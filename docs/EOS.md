@@ -21,15 +21,23 @@ behind strict NATs could join each other without port forwarding.
 * Legal: the linking exception in `LICENSE-EXCEPTIONS.md` permits conveying
   builds that link the proprietary SDK.
 
-## Blockers / what the maintainer must do
+## Platform support (checked 2026-11-30)
 
-1. Confirm that the EOS **P2P interface works on Linux** with a current SDK.
-   Epic's public docs do not list it and an old third-party note says
-   "untested". If it does not work on Linux, drop this plan.
-2. Create a free organisation and product in the Epic Developer Portal and
-   download the **EOS SDK for Linux** (requires login and accepting Epic's licence).
-3. Provide a client ID and secret to official builds as environment variables
+Epic's [Platforms Supported](https://dev.epicgames.com/docs/epic-online-services/platform-support)
+page lists Linux as **Fully-Supported** (tested, documented, technical support):
+any distribution with glibc >= 2.17; x86_64 for SDK >= 1.11 and ARM64 for SDK >= 1.16.4.
+The [Linux page](https://dev.epicgames.com/docs/epic-online-services/platforms/linux)
+lists no excluded interfaces apart from the Social Overlay on ARM64. Shared
+libraries: `libEOSSDK-Linux-Shipping.so` (x64), `libEOSSDK-LinuxArm64-Shipping.so` (ARM64).
+ARM64 support also lets a dedicated server use EOS on an Oracle free-tier VM.
+
+## What the maintainer must do
+
+1. Create a free organisation and product in the Epic Developer Portal and
+   download the **EOS SDK** (requires login and accepting Epic's licence).
+2. Provide a client ID and secret to official builds as environment variables
    at build time. Never commit them to the public repository.
+3. Verify P2P with relays between two Linux machines before shipping.
 
 ## Build (once implemented)
 

@@ -8,7 +8,10 @@ use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
+use bevy::render::render_resource::AsBindGroup;
+use bevy::shader::ShaderRef;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use corrosion_shared::{CHUNK_SIZE, ChunkCoord};
@@ -22,7 +25,9 @@ pub struct TerrainPlugin;
 
 impl Plugin for TerrainPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, create_terrain_material)
+        bevy::asset::embedded_asset!(app, "shaders/terrain.wesl");
+        app.add_plugins(MaterialPlugin::<TerrainMaterialType>::default())
+            .add_systems(Startup, create_terrain_material)
             .add_systems(OnEnter(AppState::InGame), reset_streamer)
             .add_systems(OnExit(AppState::InGame), reset_streamer)
             .add_systems(
@@ -37,7 +42,27 @@ impl Plugin for TerrainPlugin {
 pub struct StreamingAnchor;
 
 #[derive(Resource)]
-pub struct TerrainMaterial(pub Handle<StandardMaterial>);
+pub struct TerrainMaterial(pub Handle<TerrainMaterialType>);
+
+/// The terrain material: `StandardMaterial` lit by Bevy's PBR pipeline, with a
+/// custom fragment stage adding multi-scale detail and cliff strata.
+pub type TerrainMaterialType = ExtendedMaterial<StandardMaterial, TerrainExtension>;
+
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
+pub struct TerrainExtension {
+    /// x: fine scale, y: mid scale, z: macro scale (1/metres), w: detail strength.
+    #[uniform(100)]
+    pub scales: Vec4,
+    #[texture(101)]
+    #[sampler(102)]
+    pub noise: Handle<Image>,
+}
+
+impl MaterialExtension for TerrainExtension {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://corrosion_client/shaders/terrain.wesl".into()
+    }
+}
 
 struct LoadedChunk {
     entity: Entity,
@@ -206,15 +231,13 @@ fn to_bevy_mesh(d: TerrainMeshData) -> Mesh {
 fn create_terrain_material(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<TerrainMaterialType>>,
 ) {
-    let detail = images.add(generate_detail_texture(256, 0xC0FF_EE11));
-    let material = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        base_color_texture: Some(detail),
-        perceptual_roughness: 0.93,
-        reflectance: 0.18,
-        ..default()
+    let noise = images.add(generate_detail_texture(256, 0xC0FF_EE11));
+    let material = materials.add(ExtendedMaterial {
+        base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.93, reflectance: 0.18, ..default() },
+        // Fine detail tiles every 3.5 m, mid every 23 m, macro patches every 140 m.
+        extension: TerrainExtension { scales: Vec4::new(1.0 / 3.5, 1.0 / 23.0, 1.0 / 140.0, 1.0), noise },
     });
     commands.insert_resource(TerrainMaterial(material));
 }
@@ -252,7 +275,8 @@ pub fn generate_detail_texture(size: u32, seed: u64) -> Image {
         Extent3d { width: size, height: size, depth_or_array_layers: 1 },
         TextureDimension::D2,
         data[..base_len].to_vec(),
-        TextureFormat::Rgba8UnormSrgb,
+        // Linear: the shader treats it as data, not colour.
+        TextureFormat::Rgba8Unorm,
         RenderAssetUsages::RENDER_WORLD,
     );
     image.data = Some(data);
@@ -269,8 +293,8 @@ pub fn generate_detail_texture(size: u32, seed: u64) -> Image {
     image
 }
 
-/// Multi-octave periodic value noise remapped to a bright range (0.8..1.0) so
-/// it adds grain without darkening the vertex-coloured ground too much.
+/// Multi-octave periodic value noise stretched to the full 0..1 range; the
+/// terrain shader remaps it per layer.
 fn tileable_value_noise(size: u32, seed: u64) -> Vec<f32> {
     use corrosion_shared::rng::Pcg32;
     let mut out = vec![0.0f32; (size * size) as usize];
@@ -298,7 +322,7 @@ fn tileable_value_noise(size: u32, seed: u64) -> Vec<f32> {
     }
     for v in &mut out {
         let n = *v / total; // ~0.5 average
-        *v = 0.8 + 0.2 * ((n - 0.25) / 0.5).clamp(0.0, 1.0);
+        *v = ((n - 0.25) / 0.5).clamp(0.0, 1.0);
     }
     out
 }

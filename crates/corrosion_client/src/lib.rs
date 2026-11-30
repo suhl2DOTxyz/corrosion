@@ -12,6 +12,7 @@ pub mod chat;
 pub mod container_ui;
 pub mod display;
 pub mod game_state;
+pub mod grass;
 pub mod environment;
 pub mod hud;
 pub mod icons;
@@ -110,6 +111,7 @@ pub fn run() {
             container_ui::ContainerUiPlugin,
             chat::ChatPlugin,
             viewmodel::ViewModelPlugin,
+            grass::GrassPlugin,
         ))
         .add_systems(OnEnter(AppState::InGame), spawn_local_player)
         .init_resource::<QuitAfterMenu>()
