@@ -184,7 +184,7 @@ pub fn spawn_player(commands: &mut Commands, state: &mut ServerState, client_id:
     let mut e = commands.spawn((
         ServerPlayer { client_id, net_id, name: r.name.clone(), identity, session_start: now, play_time_before: r.play_time },
         Body::at(r.position, r.yaw, now),
-        PlayerVitals(r.vitals),
+        PlayerVitals(r.vitals, None),
         PlayerInv { inv: r.inventory, active: r.active_slot.min(5) },
         PlayerCrafting { queue: r.crafting, known: r.known_recipes.into_iter().collect() },
         SyncState::default(),

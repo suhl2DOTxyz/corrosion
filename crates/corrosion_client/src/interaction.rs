@@ -114,13 +114,14 @@ fn primary_action(
     if local.dead.is_some() || !mouse.pressed(MouseButton::Left) || swing.cooldown > 0.0 || !mode.allows_swing() {
         return;
     }
-    let melee = local
-        .active_item()
-        .and_then(|s| data.0.items.get(s.item).melee.clone())
-        .unwrap_or(BARE_HANDS);
+    let def = local.active_item().map(|s| data.0.items.get(s.item));
+    let interval = match def.and_then(|d| d.ranged.as_ref()) {
+        Some(r) => r.fire_time,
+        None => def.and_then(|d| d.melee.clone()).unwrap_or(BARE_HANDS).swing_time,
+    };
     let Some((origin, dir)) = camera_ray(&cam) else { return };
-    swing.cooldown = melee.swing_time;
-    swing.swing_time = melee.swing_time;
+    swing.cooldown = interval;
+    swing.swing_time = interval.min(0.9);
     swing.anim = 0.0;
     if let Some(mut c) = client {
         send(&mut c, &ClientMessage::Primary { origin, dir });

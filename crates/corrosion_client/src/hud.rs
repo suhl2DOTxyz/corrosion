@@ -24,7 +24,7 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DebugOverlay>()
             .add_systems(OnEnter(AppState::InGame), spawn_hud)
-            .add_systems(Update, (toggle_debug, update_debug, update_vitals, update_prompts, update_feeds, hide_hotbar_in_inventory).run_if(in_state(AppState::InGame)));
+            .add_systems(Update, (toggle_debug, update_debug, update_vitals, update_prompts, update_feeds, hide_hotbar_in_inventory, update_feedback).run_if(in_state(AppState::InGame)));
     }
 }
 
@@ -74,6 +74,16 @@ struct CraftIndicator;
 #[derive(Component)]
 struct Crosshair;
 
+#[derive(Component)]
+struct HitMarker;
+
+#[derive(Component, Clone, Copy)]
+enum DamageEdge {
+    Left,
+    Right,
+    Full,
+}
+
 /// The HUD hotbar (hidden while the inventory screen shows its own copy).
 #[derive(Component)]
 struct HudHotbar;
@@ -121,6 +131,18 @@ fn spawn_hud(mut commands: Commands) {
                 Crosshair,
             ),
             (
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: px(22),
+                    height: px(22),
+                    border: UiRect::all(px(2)),
+                    border_radius: BorderRadius::MAX,
+                    ..default()
+                },
+                BorderColor::all(Color::NONE),
+                HitMarker,
+            ),
+            (
                 Node { position_type: PositionType::Absolute, top: percent(54), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() },
                 children![
                     (text("", 16.0, theme::TEXT), PromptText),
@@ -134,6 +156,15 @@ fn spawn_hud(mut commands: Commands) {
             ),
         ],
     ));
+
+    // Damage vignette: left, right and whole-screen tints.
+    for (edge, node) in [
+        (DamageEdge::Left, Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(18), height: percent(100), ..default() }),
+        (DamageEdge::Right, Node { position_type: PositionType::Absolute, right: px(0), top: px(0), width: percent(18), height: percent(100), ..default() }),
+        (DamageEdge::Full, Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), ..default() }),
+    ] {
+        commands.spawn((Node { display: Display::None, ..node }, BackgroundColor(Color::NONE), edge, Pickable::IGNORE, DespawnOnExit(AppState::InGame)));
+    }
 
     // Vitals, bottom right.
     commands
@@ -324,6 +355,31 @@ fn update_feeds(local: Res<LocalState>, mut gains: Query<&mut Text, (With<GainFe
     }
     if let Ok(mut t) = notices.single_mut() {
         t.0 = local.feed.iter().map(|g| g.text.clone()).collect::<Vec<_>>().join("\n");
+    }
+}
+
+fn update_feedback(
+    fb: Res<crate::viewmodel::Feedback>,
+    mut marker: Query<&mut BorderColor, With<HitMarker>>,
+    mut edges: Query<(&DamageEdge, &mut BackgroundColor, &mut Node)>,
+) {
+    if let Ok(mut b) = marker.single_mut() {
+        let a = (fb.hit / 0.25).clamp(0.0, 1.0);
+        let c = if fb.kill { Color::srgba(0.95, 0.2, 0.15, a) } else { Color::srgba(1.0, 1.0, 1.0, a * 0.9) };
+        b.set_all(c);
+    }
+    for (edge, mut bg, mut node) in &mut edges {
+        let strength = match edge {
+            DamageEdge::Left => fb.damage * (-fb.damage_dir).max(0.0),
+            DamageEdge::Right => fb.damage * fb.damage_dir.max(0.0),
+            DamageEdge::Full => fb.damage * 0.25,
+        };
+        // Do not blend invisible full-screen quads every frame.
+        let display = if strength > 0.01 { Display::Flex } else { Display::None };
+        if node.display != display {
+            node.display = display;
+        }
+        bg.0 = Color::srgba(0.7, 0.05, 0.02, (strength * 0.5).min(0.5));
     }
 }
 

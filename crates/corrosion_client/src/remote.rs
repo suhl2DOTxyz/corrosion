@@ -4,6 +4,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use bevy::prelude::*;
+use corrosion_gameplay::ai::Species;
 use corrosion_items::ItemId;
 use corrosion_network::{EntityKind, EntityState, NetId, ServerMessage, anim};
 use corrosion_shared::rng::Pcg32;
@@ -22,9 +23,9 @@ impl Plugin for RemotePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<RemoteMap>()
             .init_resource::<ServerTime>()
-            .add_systems(Startup, build_meshes)
+            .add_systems(Startup, (build_meshes, build_animal_meshes))
             .add_systems(OnEnter(AppState::Connecting), reset)
-            .add_systems(Update, (handle_messages, interpolate, animate_players).chain().run_if(resource_exists::<Session>));
+            .add_systems(Update, (handle_messages, interpolate, animate_players, animate_animals).chain().run_if(resource_exists::<Session>));
     }
 }
 
@@ -67,6 +68,97 @@ enum Limb {
     RightLeg,
     LeftArm,
     RightArm,
+}
+
+/// A replicated animal or corpse.
+#[derive(Component)]
+pub struct AnimalView {
+    pub species: Species,
+    pub dead: bool,
+    phase: f32,
+}
+
+#[derive(Component, Clone, Copy)]
+struct AnimalLeg {
+    front: bool,
+    left: bool,
+}
+
+#[derive(Resource)]
+struct AnimalMeshes {
+    body: HashMap<Species, Handle<Mesh>>,
+    leg: HashMap<Species, Handle<Mesh>>,
+}
+
+/// Body (without legs) and one leg mesh for a species, plus hip positions.
+fn animal_parts(species: Species) -> (MeshBuilder, MeshBuilder, [Vec3; 4]) {
+    let mut body = MeshBuilder::default();
+    let mut leg = MeshBuilder::default();
+    let mut rng = Pcg32::new(0xA417 ^ species as u64);
+    match species {
+        Species::Deer => {
+            let c = [0.55, 0.4, 0.25];
+            cuboid(&mut body, Vec3::new(-0.17, 0.75, -0.55), Vec3::new(0.17, 1.15, 0.5), c);
+            cuboid(&mut body, Vec3::new(-0.15, 0.78, -0.5), Vec3::new(0.15, 0.85, 0.45), [0.8, 0.72, 0.6]);
+            body.cylinder(Vec3::new(0.0, 1.05, -0.45), Vec3::new(0.0, 1.45, -0.7), 0.09, 0.07, 5, c, &mut rng, false);
+            cuboid(&mut body, Vec3::new(-0.08, 1.38, -0.95), Vec3::new(0.08, 1.52, -0.65), c);
+            for s in [-1.0f32, 1.0] {
+                body.cylinder(Vec3::new(s * 0.05, 1.5, -0.72), Vec3::new(s * 0.25, 1.85, -0.75), 0.02, 0.015, 3, [0.75, 0.68, 0.55], &mut rng, false);
+                body.cylinder(Vec3::new(s * 0.15, 1.68, -0.74), Vec3::new(s * 0.18, 1.82, -0.9), 0.015, 0.01, 3, [0.75, 0.68, 0.55], &mut rng, false);
+            }
+            cuboid(&mut leg, Vec3::new(-0.04, -0.78, -0.04), Vec3::new(0.04, 0.0, 0.04), [0.45, 0.32, 0.2]);
+            (body, leg, [Vec3::new(-0.12, 0.8, -0.4), Vec3::new(0.12, 0.8, -0.4), Vec3::new(-0.12, 0.8, 0.38), Vec3::new(0.12, 0.8, 0.38)])
+        }
+        Species::Rabbit => {
+            let c = [0.5, 0.45, 0.38];
+            body.blob(Vec3::new(0.0, 0.2, 0.05), Vec3::new(0.12, 0.12, 0.18), true, 0.08, c, &mut rng, |_, _| None);
+            body.blob(Vec3::new(0.0, 0.3, -0.15), Vec3::new(0.08, 0.08, 0.09), true, 0.05, c, &mut rng, |_, _| None);
+            for s in [-1.0f32, 1.0] {
+                cuboid(&mut body, Vec3::new(s * 0.04 - 0.015, 0.36, -0.16), Vec3::new(s * 0.04 + 0.015, 0.52, -0.12), [0.6, 0.52, 0.45]);
+            }
+            body.blob(Vec3::new(0.0, 0.22, 0.24), Vec3::splat(0.04), false, 0.0, [0.9, 0.9, 0.88], &mut rng, |_, _| None);
+            cuboid(&mut leg, Vec3::new(-0.025, -0.12, -0.03), Vec3::new(0.025, 0.0, 0.05), c);
+            (body, leg, [Vec3::new(-0.06, 0.12, -0.08), Vec3::new(0.06, 0.12, -0.08), Vec3::new(-0.07, 0.12, 0.14), Vec3::new(0.07, 0.12, 0.14)])
+        }
+        Species::Wolf => {
+            let c = [0.46, 0.45, 0.43];
+            cuboid(&mut body, Vec3::new(-0.15, 0.45, -0.45), Vec3::new(0.15, 0.78, 0.45), c);
+            cuboid(&mut body, Vec3::new(-0.13, 0.62, -0.75), Vec3::new(0.13, 0.86, -0.45), c);
+            cuboid(&mut body, Vec3::new(-0.06, 0.62, -0.95), Vec3::new(0.06, 0.74, -0.75), [0.36, 0.35, 0.34]);
+            for s in [-1.0f32, 1.0] {
+                cuboid(&mut body, Vec3::new(s * 0.08 - 0.03, 0.86, -0.62), Vec3::new(s * 0.08 + 0.03, 0.96, -0.56), c);
+            }
+            body.cylinder(Vec3::new(0.0, 0.72, 0.45), Vec3::new(0.0, 0.55, 0.85), 0.07, 0.04, 5, c, &mut rng, true);
+            cuboid(&mut leg, Vec3::new(-0.045, -0.48, -0.045), Vec3::new(0.045, 0.0, 0.045), [0.4, 0.39, 0.37]);
+            (body, leg, [Vec3::new(-0.1, 0.5, -0.33), Vec3::new(0.1, 0.5, -0.33), Vec3::new(-0.1, 0.5, 0.33), Vec3::new(0.1, 0.5, 0.33)])
+        }
+        Species::Bear => {
+            let c = [0.3, 0.21, 0.14];
+            body.blob(Vec3::new(0.0, 0.95, 0.05), Vec3::new(0.48, 0.45, 0.85), true, 0.06, c, &mut rng, |_, _| None);
+            body.blob(Vec3::new(0.0, 1.15, -0.85), Vec3::new(0.28, 0.26, 0.28), true, 0.05, c, &mut rng, |_, _| None);
+            cuboid(&mut body, Vec3::new(-0.1, 1.02, -1.25), Vec3::new(0.1, 1.15, -1.05), [0.4, 0.32, 0.24]);
+            for s in [-1.0f32, 1.0] {
+                body.blob(Vec3::new(s * 0.18, 1.4, -0.82), Vec3::splat(0.07), false, 0.0, c, &mut rng, |_, _| None);
+            }
+            cuboid(&mut leg, Vec3::new(-0.11, -0.62, -0.11), Vec3::new(0.11, 0.0, 0.11), [0.26, 0.18, 0.12]);
+            (body, leg, [Vec3::new(-0.28, 0.62, -0.5), Vec3::new(0.28, 0.62, -0.5), Vec3::new(-0.28, 0.62, 0.55), Vec3::new(0.28, 0.62, 0.55)])
+        }
+    }
+}
+
+fn hips(species: Species) -> [Vec3; 4] {
+    animal_parts(species).2
+}
+
+fn build_animal_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
+    let mut body = HashMap::new();
+    let mut leg = HashMap::new();
+    for s in Species::ALL {
+        let (b, l, _) = animal_parts(s);
+        body.insert(s, meshes.add(to_mesh(b)));
+        leg.insert(s, meshes.add(to_mesh(l)));
+    }
+    commands.insert_resource(AnimalMeshes { body, leg });
 }
 
 #[derive(Resource)]
@@ -127,12 +219,13 @@ fn handle_messages(
     mut server_time: ResMut<ServerTime>,
     time: Res<Time>,
     meshes: Option<Res<HumanMeshes>>,
+    animal_meshes: Option<Res<AnimalMeshes>>,
     material: Option<Res<ObjectMaterial>>,
     data: Res<Data>,
     mut std_materials: ResMut<Assets<StandardMaterial>>,
     mut remotes: Query<&mut RemoteEntity>,
 ) {
-    let (Some(meshes), Some(material)) = (meshes, material) else { return };
+    let (Some(meshes), Some(material), Some(animal_meshes)) = (meshes, material, animal_meshes) else { return };
     let now = time.elapsed_secs_f64();
     for NetMessage(m) in messages.read() {
         match m {
@@ -165,6 +258,31 @@ fn handle_messages(
                             }
                         })
                         .id(),
+                    EntityKind::Animal { species } | EntityKind::Corpse { species } => {
+                        let dead = matches!(kind, EntityKind::Corpse { .. });
+                        let mat = MeshMaterial3d(material.0.clone());
+                        commands
+                            .spawn((
+                                remote,
+                                AnimalView { species: *species, dead, phase: 0.0 },
+                                Transform::default(),
+                                Visibility::Hidden,
+                                DespawnOnExit(AppState::InGame),
+                                Name::new(format!("{species:?}")),
+                            ))
+                            .with_children(|p| {
+                                p.spawn((Mesh3d(animal_meshes.body[species].clone()), mat.clone()));
+                                for (i, hip) in hips(*species).iter().enumerate() {
+                                    p.spawn((
+                                        Mesh3d(animal_meshes.leg[species].clone()),
+                                        mat.clone(),
+                                        Transform::from_translation(*hip),
+                                        AnimalLeg { front: i < 2, left: i % 2 == 0 },
+                                    ));
+                                }
+                            })
+                            .id()
+                    }
                     EntityKind::DroppedItem { item, count } => {
                         let (r, g, b) = data.0.items.try_get(*item).map_or((0.6, 0.5, 0.3), |d| d.icon.primary);
                         let mat = std_materials.add(StandardMaterial { base_color: Color::srgb(r, g, b), perceptual_roughness: 0.8, ..default() });
@@ -210,6 +328,34 @@ fn handle_messages(
                 }
             }
             _ => {}
+        }
+    }
+}
+
+fn animate_animals(
+    time: Res<Time>,
+    mut animals: Query<(&RemoteEntity, &mut AnimalView, &Children, &mut Transform), Without<AnimalLeg>>,
+    mut legs: Query<(&AnimalLeg, &mut Transform)>,
+) {
+    let dt = time.delta_secs();
+    for (r, mut view, children, mut tf) in &mut animals {
+        if view.dead {
+            // Lying on its side.
+            tf.rotation *= Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+            tf.translation.y += view.species.def().radius * 0.6;
+            continue;
+        }
+        let speed = r.speed;
+        view.phase += dt * speed * if view.species == Species::Rabbit { 3.0 } else { 2.4 };
+        let stride = (speed / 3.0).min(1.0) * 0.6;
+        if view.species == Species::Rabbit && speed > 0.3 {
+            tf.translation.y += (view.phase * 1.0).sin().abs() * 0.12;
+        }
+        for &c in children {
+            if let Ok((leg, mut lt)) = legs.get_mut(c) {
+                let offset = if leg.front == leg.left { 0.0 } else { std::f32::consts::PI };
+                lt.rotation = Quat::from_rotation_x((view.phase + offset).sin() * stride);
+            }
         }
     }
 }

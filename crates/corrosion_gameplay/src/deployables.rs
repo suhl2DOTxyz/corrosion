@@ -20,10 +20,12 @@ pub enum DeployableKind {
     SleepingBag,
     WoodenDoor,
     MetalDoor,
+    /// Holds a dead player's belongings; not placeable.
+    LootBag,
 }
 
 impl DeployableKind {
-    pub const ALL: [DeployableKind; 7] = [
+    pub const ALL: [DeployableKind; 8] = [
         DeployableKind::StorageBox,
         DeployableKind::Workbench,
         DeployableKind::Campfire,
@@ -31,6 +33,7 @@ impl DeployableKind {
         DeployableKind::SleepingBag,
         DeployableKind::WoodenDoor,
         DeployableKind::MetalDoor,
+        DeployableKind::LootBag,
     ];
 
     /// The item that places this deployable (matches `deploys` in items.ron).
@@ -43,11 +46,17 @@ impl DeployableKind {
             DeployableKind::SleepingBag => "sleeping_bag",
             DeployableKind::WoodenDoor => "wooden_door",
             DeployableKind::MetalDoor => "metal_door",
+            DeployableKind::LootBag => "loot_bag",
         }
     }
 
+    /// True for kinds that are placed from an item.
+    pub fn placeable(self) -> bool {
+        self != DeployableKind::LootBag
+    }
+
     pub fn from_item(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.item_id() == id)
+        Self::ALL.into_iter().filter(|k| k.placeable()).find(|k| k.item_id() == id)
     }
 
     pub fn label(self) -> &'static str {
@@ -59,6 +68,7 @@ impl DeployableKind {
             DeployableKind::SleepingBag => "Sleeping Bag",
             DeployableKind::WoodenDoor => "Wooden Door",
             DeployableKind::MetalDoor => "Metal Door",
+            DeployableKind::LootBag => "Belongings",
         }
     }
 
@@ -69,6 +79,7 @@ impl DeployableKind {
     pub fn container_slots(self) -> usize {
         match self {
             DeployableKind::StorageBox => 18,
+            DeployableKind::LootBag => 36,
             DeployableKind::Campfire | DeployableKind::Furnace => 6,
             _ => 0,
         }
@@ -87,6 +98,7 @@ impl DeployableKind {
             DeployableKind::SleepingBag => 50.0,
             DeployableKind::WoodenDoor => 300.0,
             DeployableKind::MetalDoor => 800.0,
+            DeployableKind::LootBag => 100.0,
         }
     }
 
@@ -99,6 +111,7 @@ impl DeployableKind {
             DeployableKind::Furnace => Vec3::new(0.6, 0.8, 0.6),
             DeployableKind::SleepingBag => Vec3::new(0.4, 0.08, 1.0),
             DeployableKind::WoodenDoor | DeployableKind::MetalDoor => Vec3::new(0.6, 1.1, 0.05),
+            DeployableKind::LootBag => Vec3::new(0.35, 0.2, 0.35),
         }
     }
 
@@ -164,7 +177,7 @@ impl Deployable {
     /// Collision shape (closed doors block, open doors swing out of the way).
     pub fn shape(&self) -> Option<Shape> {
         let half = self.kind.half_extents();
-        if self.kind == DeployableKind::SleepingBag || self.kind == DeployableKind::Campfire {
+        if matches!(self.kind, DeployableKind::SleepingBag | DeployableKind::Campfire | DeployableKind::LootBag) {
             return None;
         }
         if self.kind.is_door() {
@@ -283,7 +296,7 @@ mod tests {
     #[test]
     fn every_deployable_item_exists() {
         let reg = ItemRegistry::builtin();
-        for k in DeployableKind::ALL {
+        for k in DeployableKind::ALL.into_iter().filter(|k| k.placeable()) {
             let id = reg.id(k.item_id()).unwrap_or_else(|| panic!("missing item {}", k.item_id()));
             assert_eq!(reg.get(id).deploys.as_deref(), Some(k.item_id()));
         }

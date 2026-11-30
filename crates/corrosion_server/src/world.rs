@@ -13,6 +13,8 @@ use crate::state::*;
 
 /// Players are replicated within this radius.
 const PLAYER_RELEVANCE: f32 = 450.0;
+/// Animals are replicated within this radius.
+const ANIMAL_RELEVANCE: f32 = 220.0;
 /// Dropped items are replicated within this radius.
 const ITEM_RELEVANCE: f32 = 90.0;
 
@@ -51,6 +53,8 @@ pub fn replicate(
     mut viewers: Query<(&ServerPlayer, &Body, &mut SyncState)>,
     players: Query<(&ServerPlayer, &Body, &PlayerInv, Has<Dead>)>,
     dropped: Query<&DroppedItem>,
+    animals: Query<&crate::animals::Animal>,
+    corpses: Query<&crate::animals::Corpse>,
 ) {
     // 15 Hz at the default 30 Hz tick.
     if !state.tick.is_multiple_of(2) {
@@ -100,6 +104,34 @@ pub fn replicate(
                 spawns.push((d.net_id, EntityKind::DroppedItem { item: d.stack.item, count: d.stack.count }));
             }
             states.push(EntityState { id: d.net_id, position: d.position, yaw: 0.0, pitch: 0.0, flags: 0, held: None });
+        }
+        for a in &animals {
+            if a.position.distance(vbody.position) > ANIMAL_RELEVANCE {
+                continue;
+            }
+            relevant.insert(a.net_id);
+            if !sync.replicated.contains(&a.net_id) {
+                spawns.push((a.net_id, EntityKind::Animal { species: a.species }));
+            }
+            let mut flags = 0;
+            if a.intent.speed > a.species.def().walk_speed + 0.5 {
+                flags |= anim::SPRINT;
+            }
+            if a.attacking_until > now {
+                flags |= anim::SWING;
+            }
+            let moving = if a.intent.speed > 0.0 { a.intent.speed } else { 0.0 };
+            states.push(EntityState { id: a.net_id, position: a.position, yaw: a.yaw, pitch: moving.min(10.0), flags, held: None });
+        }
+        for c in &corpses {
+            if c.position.distance(vbody.position) > ITEM_RELEVANCE {
+                continue;
+            }
+            relevant.insert(c.net_id);
+            if !sync.replicated.contains(&c.net_id) {
+                spawns.push((c.net_id, EntityKind::Corpse { species: c.species }));
+            }
+            states.push(EntityState { id: c.net_id, position: c.position, yaw: c.yaw, pitch: 0.0, flags: anim::DEAD, held: None });
         }
         let gone: Vec<NetId> = sync.replicated.difference(&relevant).copied().collect();
         for id in gone {

@@ -5,6 +5,8 @@
 //! background thread for single player; both use the same code and the same
 //! UDP protocol.
 
+pub mod animals;
+pub mod combat;
 pub mod config;
 pub mod net;
 pub mod persistence;
@@ -44,8 +46,11 @@ impl Plugin for ServerPlugin {
                     world::tick_world,
                     players::handle_moves,
                     players::handle_actions,
+                    combat::handle_combat,
                     structures::handle_structures,
                     structures::tick_deployables,
+                    animals::manage_population,
+                    animals::tick_animals,
                     players::tick_crafting,
                     players::tick_vitals,
                     world::autosave,

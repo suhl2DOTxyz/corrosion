@@ -251,6 +251,7 @@ fn drive(
     local: Res<LocalState>,
     data: Res<Data>,
     structures: Res<crate::structures::ClientStructures>,
+    remote_animals: Query<&crate::remote::AnimalView>,
     menu: Res<State<InGameMenu>>,
     client: Option<ResMut<RenetClient>>,
     mut player: Query<(&mut Motor, &mut Look), With<LocalPlayer>>,
@@ -270,7 +271,9 @@ fn drive(
         at.shots += 1;
         let path = out_dir.join(format!("{:02}_{name}.png", at.shots));
         let _ = std::fs::create_dir_all(&out_dir);
-        info!("AUTOTEST screenshot {}", path.display());
+        let recent = &at.fps[at.fps.len().saturating_sub(60)..];
+        let fps_now = recent.iter().sum::<f32>() / recent.len().max(1) as f32;
+        info!("AUTOTEST screenshot {} ({fps_now:.0} FPS)", path.display());
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
     };
     let pos = motor.state.position;
@@ -298,7 +301,11 @@ fn drive(
         0 => {
             if (loaded && at.timer > 2.0) || at.timer > 25.0 {
                 info!("AUTOTEST spawned at {pos}, terrain ready after {:.1}s", at.total);
-                at.check(count("hand_rock") == 1, "starter kit received from server");
+                let rocks = count("hand_rock");
+                if rocks != 1 {
+                    warn!("AUTOTEST inventory at spawn: {:?} dead={:?}", local.inventory.hotbar.slots, local.dead);
+                }
+                at.check(rocks == 1, "starter kit received from server");
                 at.biome_targets = find_biome_targets(&world);
                 shot(&mut at, "spawn");
                 next_step(&mut at);
@@ -546,6 +553,35 @@ fn drive(
                 send(&mut client, &ClientMessage::Chat("/time 10".into()));
             }
             if at.timer > 6.0 {
+                next_step(&mut at);
+            }
+        }
+        // Wildlife and the torch view model at dusk.
+        11 => {
+            if once(&mut at, 0, 0.0) {
+                let target = at.biome_targets.iter().find(|(b, _)| *b == Biome::Grassland).map(|t| t.1).unwrap_or(pos);
+                send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", target.x + 40.0, target.z + 40.0)));
+                send(&mut client, &ClientMessage::Chat("/time 19.6".into()));
+            }
+            if once(&mut at, 1, 1.0) {
+                look.pitch = -0.12;
+                keys.press(DIGITS[1]); // starter torch
+                for s in ["/spawn deer", "/spawn wolf", "/spawn bear"] {
+                    send(&mut client, &ClientMessage::Chat(s.into()));
+                }
+            }
+            if once(&mut at, 2, 2.2) {
+                let n = remote_animals.iter().count();
+                info!("AUTOTEST {n} animals replicated");
+                at.check(n >= 3, "spawned animals are replicated to the client");
+                shot(&mut at, "wildlife_dusk");
+                send(&mut client, &ClientMessage::Chat("/time 11".into()));
+            }
+            if once(&mut at, 3, 3.5) {
+                shot(&mut at, "wildlife_day");
+                send(&mut client, &ClientMessage::Chat("/heal".into()));
+            }
+            if at.timer > 4.0 {
                 at.step = 13;
                 at.timer = 0.0;
                 at.done = 0;

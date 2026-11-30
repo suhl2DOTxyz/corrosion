@@ -257,6 +257,10 @@ pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
             cuboid(&mut m, Vec3::new(-0.38, 0.0, -0.95), Vec3::new(0.38, 0.12, 0.95), [0.3, 0.4, 0.27]);
             cuboid(&mut m, Vec3::new(-0.38, 0.0, 0.62), Vec3::new(0.38, 0.2, 0.95), [0.35, 0.46, 0.31]);
         }
+        DeployableKind::LootBag => {
+            m.blob(Vec3::new(0.0, 0.2, 0.0), Vec3::new(0.35, 0.22, 0.3), true, 0.15, [0.38, 0.3, 0.22], &mut rng, |_, _| None);
+            m.cylinder(Vec3::Y * 0.38, Vec3::Y * 0.5, 0.08, 0.04, 5, [0.3, 0.24, 0.18], &mut rng, true);
+        }
         DeployableKind::WoodenDoor | DeployableKind::MetalDoor => {
             let tier = if kind == DeployableKind::WoodenDoor { Tier::Wood } else { Tier::Metal };
             // Hinged at local x = -0.6.

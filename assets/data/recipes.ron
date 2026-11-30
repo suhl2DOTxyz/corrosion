@@ -44,4 +44,15 @@
     (id: "metal_door", output: "metal_door", inputs: [("metal_fragments", 150), ("wood", 100)], time: 20.0, station: Workbench),
     (id: "metal_blade", output: "metal_blade", inputs: [("metal_fragments", 20)], time: 6.0, station: Workbench),
     (id: "gunpowder", output: "gunpowder", amount: 10, inputs: [("sulfur", 10), ("charcoal", 20)], time: 5.0, station: Workbench),
+
+    // ------------------------------------------------------------ weapons
+    (id: "wooden_spear", output: "wooden_spear", inputs: [("wood", 300)], time: 8.0),
+    (id: "stone_spear", output: "stone_spear", inputs: [("wooden_spear", 1), ("stone", 40)], time: 6.0),
+    (id: "hunting_bow", output: "hunting_bow", inputs: [("wood", 200), ("cloth", 50)], time: 12.0),
+    (id: "wooden_arrow", output: "wooden_arrow", amount: 2, inputs: [("wood", 25), ("stone", 10)], time: 2.0),
+    (id: "low_grade_fuel", output: "low_grade_fuel", amount: 4, inputs: [("animal_fat", 3), ("cloth", 1)], time: 3.0),
+    (id: "salvaged_cleaver", output: "salvaged_cleaver", inputs: [("metal_blade", 2), ("wood", 50)], time: 12.0, station: Workbench),
+    (id: "scrap_pistol", output: "scrap_pistol", inputs: [("metal_fragments", 150), ("metal_blade", 1), ("wood", 50)], time: 25.0, station: Workbench),
+    (id: "pistol_round", output: "pistol_round", amount: 5, inputs: [("metal_fragments", 10), ("gunpowder", 5)], time: 4.0, station: Workbench),
+    (id: "scrap_chestplate", output: "scrap_chestplate", inputs: [("metal_fragments", 200), ("leather", 10)], time: 25.0, station: Workbench),
 ]

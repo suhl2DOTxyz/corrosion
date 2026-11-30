@@ -27,6 +27,9 @@ headless dedicated server.
   stacking, splitting, drag & drop, equipment slots, hotbar; crafting queue with cancel/refund
 - Survival: health, food, water, stamina, body temperature (clothing insulation,
   wetness, day/night), bleeding, starvation, fall damage, death and respawn
+- Combat: melee and ranged weapons (bow, pistol) with server-simulated projectiles,
+  hit zones, armour, bleeding, raiding, loot bags on death
+- Wildlife: deer, rabbits, wolves and bears with AI; hunt and butcher them for food and leather
 - First-person controller: walk, sprint, crouch, jump, swim, slopes, steps
 - Day/night lighting, distance fog, sea surface and underwater fog
 - Persistent, versioned, crash-safe world saves (players, inventories, depleted nodes)
@@ -102,6 +105,7 @@ cargo clippy --workspace --all-targets
 | Tab | Inventory and crafting |
 | 1-6 / mouse wheel | Select hotbar slot |
 | G | Drop held item |
+| R | Reload |
 | Enter, / | Chat, admin command |
 | RMB (building plan) | Choose building piece; R rotates |
 | LMB (hammer) | Upgrade / rotate / demolish the piece you look at |

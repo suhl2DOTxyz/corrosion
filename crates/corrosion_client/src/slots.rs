@@ -124,7 +124,7 @@ fn refresh_slots(
             if let Ok(mut t) = parts.p1().get_mut(child) {
                 t.0 = match stack {
                     Some(s) if s.count > 1 => format!("{}", s.count),
-                    Some(s) if s.ammo > 0 => format!("{}", s.ammo),
+                    Some(s) if data.0.items.get(s.item).ranged.is_some() => format!("{}", s.ammo),
                     _ => String::new(),
                 };
             }

@@ -51,6 +51,8 @@ pub struct ServerState {
     pub pending_drops: Vec<(Vec3, ItemStack)>,
     /// Sleeping bag respawn cooldowns (world time when usable again).
     pub bag_ready_at: HashMap<DeployableId, f64>,
+    /// Arrows and bullets in flight.
+    pub projectiles: Vec<crate::combat::LiveProjectile>,
 }
 
 impl ServerState {
@@ -79,6 +81,7 @@ impl ServerState {
             structures: StructureIndex::default(),
             pending_drops: Vec::new(),
             bag_ready_at: HashMap::new(),
+            projectiles: Vec::new(),
             config,
         }
     }
@@ -172,8 +175,9 @@ impl Body {
     }
 }
 
+/// Vitals plus what last hurt the player (for the death message).
 #[derive(Component, Clone, Debug)]
-pub struct PlayerVitals(pub Vitals);
+pub struct PlayerVitals(pub Vitals, pub Option<String>);
 
 #[derive(Component, Clone, Debug, Default)]
 pub struct PlayerInv {

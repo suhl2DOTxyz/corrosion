@@ -31,6 +31,7 @@ pub mod structure_models;
 pub mod structures;
 pub mod terrain;
 pub mod ui;
+pub mod viewmodel;
 pub mod world;
 
 use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
@@ -108,6 +109,7 @@ pub fn run() {
             building_tool::BuildingToolPlugin,
             container_ui::ContainerUiPlugin,
             chat::ChatPlugin,
+            viewmodel::ViewModelPlugin,
         ))
         .add_systems(OnEnter(AppState::InGame), spawn_local_player)
         .init_resource::<QuitAfterMenu>()

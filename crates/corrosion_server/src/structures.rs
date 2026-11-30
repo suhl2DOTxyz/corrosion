@@ -62,6 +62,33 @@ fn publish_building(state: &mut ServerState, server: &mut RenetServer, id: Build
     }
 }
 
+/// Broadcasts a building change (used by combat when pieces are damaged).
+pub fn publish_building_pub(state: &mut ServerState, server: &mut RenetServer, id: BuildingId) {
+    publish_building(state, server, id);
+}
+
+/// Removes a deployable and spills its contents (used by combat).
+pub fn remove_deployable_pub(state: &mut ServerState, server: &mut RenetServer, id: DeployableId) {
+    remove_deployable(state, server, id);
+}
+
+/// Spawns a loot bag holding a dead player's belongings.
+pub fn spawn_loot_bag(state: &mut ServerState, server: &mut RenetServer, position: Vec3, items: Vec<ItemStack>, owner: &str) {
+    if items.is_empty() {
+        return;
+    }
+    state.next_deployable += 1;
+    let mut d = Deployable::new(DeployableId(state.next_deployable), DeployableKind::LootBag, position, 0.0, owner);
+    if let Some(inv) = d.container.as_mut() {
+        for s in items {
+            let _ = inv.add(&state.data.items, s);
+        }
+    }
+    let id = d.id;
+    state.deployables.insert(id, d);
+    publish_deployable(state, server, id);
+}
+
 pub fn public_view(d: &Deployable) -> Deployable {
     Deployable { container: None, ..d.clone() }
 }
@@ -412,6 +439,16 @@ pub fn tick_deployables(time: Res<Time>, mut state: ResMut<ServerState>, mut ser
     }
     for id in toggled {
         publish_deployable(state, &mut server, id);
+    }
+    // Empty loot bags disappear.
+    let empty: Vec<DeployableId> = state
+        .deployables
+        .values()
+        .filter(|d| d.kind == DeployableKind::LootBag && d.container.as_ref().is_none_or(|c| c.is_empty()))
+        .map(|d| d.id)
+        .collect();
+    for id in empty {
+        remove_deployable(state, &mut server, id);
     }
     for (player, body, mut sync) in &mut viewers {
         let Some(open) = sync.open_container else { continue };

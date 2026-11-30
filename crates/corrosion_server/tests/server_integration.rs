@@ -32,6 +32,13 @@ struct TestClient {
     pub buildings: std::collections::HashMap<u32, corrosion_gameplay::building::Building>,
     pub deployables: std::collections::HashMap<u32, corrosion_gameplay::deployables::Deployable>,
     pub notices: Vec<String>,
+    pub damage_taken: f32,
+    pub hits: u32,
+    pub kills: u32,
+    pub died: Option<String>,
+    pub animals: std::collections::HashMap<u32, (corrosion_gameplay::ai::Species, Vec3)>,
+    pub corpses: std::collections::HashMap<u32, Vec3>,
+    pub entity_kinds: std::collections::HashMap<u32, EntityKind>,
 }
 
 impl TestClient {
@@ -60,6 +67,13 @@ impl TestClient {
             buildings: Default::default(),
             deployables: Default::default(),
             notices: Vec::new(),
+            damage_taken: 0.0,
+            hits: 0,
+            kills: 0,
+            died: None,
+            animals: Default::default(),
+            corpses: Default::default(),
+            entity_kinds: Default::default(),
         }
     }
 
@@ -82,7 +96,37 @@ impl TestClient {
                             self.teleports += 1;
                         }
                         ServerMessage::Inventory(inv) => self.inventory = Some(inv),
-                        ServerMessage::EntitySpawned { kind: EntityKind::Player { name }, .. } => self.spawned_players.push(name),
+                        ServerMessage::EntitySpawned { id, kind } => {
+                            if let EntityKind::Player { name } = &kind {
+                                self.spawned_players.push(name.clone());
+                            }
+                            self.entity_kinds.insert(id.0, kind);
+                        }
+                        ServerMessage::Snapshot { entities, .. } => {
+                            for e in entities {
+                                match self.entity_kinds.get(&e.id.0) {
+                                    Some(EntityKind::Animal { species }) => {
+                                        self.animals.insert(e.id.0, (*species, e.position));
+                                    }
+                                    Some(EntityKind::Corpse { .. }) => {
+                                        self.corpses.insert(e.id.0, e.position);
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                        ServerMessage::EntityDespawned(id) => {
+                            self.animals.remove(&id.0);
+                            self.corpses.remove(&id.0);
+                        }
+                        ServerMessage::Damaged { amount, .. } => self.damage_taken += amount,
+                        ServerMessage::HitConfirm { killed } => {
+                            self.hits += 1;
+                            if killed {
+                                self.kills += 1;
+                            }
+                        }
+                        ServerMessage::Died { cause } => self.died = Some(cause),
                         ServerMessage::ObjectsRemoved(ids) => self.removed.extend(ids),
                         ServerMessage::Buildings(list) => {
                             self.buildings = list.into_iter().map(|b| (b.id.0, b)).collect();
@@ -228,6 +272,101 @@ fn identity_spawning_near(near: Vec3) -> [u8; 16] {
         }
     }
     panic!("no identity spawns near {near}");
+}
+
+#[test]
+fn combat_pvp_ranged_and_hunting() {
+    let reg = ItemRegistry::builtin();
+    let save = temp_save("combat");
+    let mut cfg = config(save.clone());
+    cfg.allow_cheats = true;
+    let server = EmbeddedServer::start(cfg).expect("server starts");
+    let mut a = TestClient::connect(server.addr, "Hunter", [0xD4; 16]);
+    a.wait_for_welcome();
+    let mut b = TestClient::connect(server.addr, "Target", identity_spawning_near(a.position));
+    b.wait_for_welcome();
+
+    // Put B 1.5 m in front of A (A faces -Z at yaw 0).
+    let wg = WorldGen::new(WorldSettings { seed: 1337, size: 2048.0 });
+    let spot = a.position;
+    b.send(&ClientMessage::Chat(format!("/tp {} {}", spot.x, spot.z - 1.5)));
+    b.pump(Duration::from_millis(500));
+    a.pump(Duration::from_millis(100));
+    let aim_at = |from: Vec3, to: Vec3| (to - from).normalize();
+
+    // Melee: the hand rock hurts B.
+    let eye = a.position + Vec3::Y * 1.65;
+    let b_chest = b.position + Vec3::Y * 1.2;
+    a.send(&ClientMessage::Primary { origin: eye, dir: aim_at(eye, b_chest) });
+    a.pump(Duration::from_millis(300));
+    b.pump(Duration::from_millis(100));
+    assert!(b.damage_taken > 0.0, "melee did no damage (hits {})", a.hits);
+    assert!(a.hits >= 1, "attacker got no hit confirmation");
+
+    // Ranged: reload a pistol and shoot B until dead.
+    a.send(&ClientMessage::Chat("/give pistol_round 30".into()));
+    equip(&mut a, &reg, "scrap_pistol", 2);
+    a.send(&ClientMessage::Reload);
+    a.pump(Duration::from_millis(2500));
+    for _ in 0..12 {
+        if b.died.is_some() {
+            break;
+        }
+        let eye = a.position + Vec3::Y * 1.65;
+        a.send(&ClientMessage::Primary { origin: eye, dir: aim_at(eye, b.position + Vec3::Y * 1.0) });
+        a.pump(Duration::from_millis(500));
+        b.pump(Duration::from_millis(50));
+    }
+    let cause = b.died.clone().unwrap_or_else(|| panic!("target survived; took {} damage, notices {:?}", b.damage_taken, a.notices));
+    assert!(cause.contains("Hunter"), "death cause should name the killer: {cause}");
+    assert!(a.kills >= 1);
+    // Their belongings are in a loot bag.
+    a.pump(Duration::from_millis(200));
+    assert!(
+        a.deployables.values().any(|d| d.kind == corrosion_gameplay::deployables::DeployableKind::LootBag),
+        "no loot bag after death"
+    );
+
+    // Hunting: a freshly spawned rabbit stands still for a second; one pistol round kills it.
+    a.send(&ClientMessage::Reload);
+    a.pump(Duration::from_millis(2400));
+    a.send(&ClientMessage::Chat("/spawn rabbit".into()));
+    a.pump(Duration::from_millis(250));
+    // Wild animals may also be around: pick the one we just spawned (the nearest).
+    let me = a.position;
+    let (rabbit_id, pos) = a
+        .animals
+        .iter()
+        .map(|(id, (_, p))| (*id, *p))
+        .min_by(|x, y| x.1.distance(me).total_cmp(&y.1.distance(me)))
+        .expect("rabbit replicated");
+    let eye = a.position + Vec3::Y * 1.65;
+    a.send(&ClientMessage::Primary { origin: eye, dir: aim_at(eye, pos + Vec3::Y * 0.2) });
+    a.pump(Duration::from_millis(600));
+    let hotbar: Vec<_> = a.inventory.as_ref().unwrap().hotbar.slots.iter().map(|s| s.map(|s| (s.item, s.ammo))).collect();
+    assert!(
+        !a.animals.contains_key(&rabbit_id),
+        "rabbit survived the shot (hits {}), a at {}, rabbit at {pos}, hotbar {hotbar:?}, notices {:?}, deployables {:?}",
+        a.hits,
+        a.position,
+        a.notices,
+        a.deployables.values().map(|d| (d.kind, d.position)).collect::<Vec<_>>()
+    );
+    let corpse = *a.corpses.values().min_by(|x, y| x.distance(me).total_cmp(&y.distance(me))).expect("rabbit left a corpse");
+    // Walk up (teleport) and butcher with a bone knife.
+    a.send(&ClientMessage::Chat(format!("/tp {} {}", corpse.x, corpse.z + 1.4)));
+    equip(&mut a, &reg, "bone_knife", 3);
+    a.pump(Duration::from_millis(300));
+    let meat_before = a.count(&reg, "raw_meat");
+    for _ in 0..6 {
+        let eye = a.position + Vec3::Y * 1.65;
+        a.send(&ClientMessage::Primary { origin: eye, dir: aim_at(eye, corpse + Vec3::Y * 0.3) });
+        a.pump(Duration::from_millis(700));
+    }
+    assert!(a.count(&reg, "raw_meat") > meat_before, "butchering yielded no meat");
+    let _ = wg;
+    drop(server);
+    let _ = std::fs::remove_dir_all(&save);
 }
 
 #[test]

@@ -1,15 +1,15 @@
 # CORROSION — Development Status
 
-_Last updated: 2026-11-30 (Phases 1–4 complete, networking foundation of Phase 6 in place)_
+_Last updated: 2026-11-30 (Phases 1–5 complete, networking foundation of Phase 6 in place)_
 
 ## Build status
 
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ 112 tests pass (incl. two real-UDP client/server integration tests) |
+| `cargo test --workspace` | ✅ 125 tests pass (incl. three real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
-| `corrosion --autotest DIR` | ✅ all 22 end-to-end checks pass; ~57–59 FPS avg (vsync), 5th pct 30–44 FPS, Intel UHD, debug build, medium preset |
+| `corrosion --autotest DIR` | ✅ all 23 end-to-end checks pass. Phase 4: ~58 FPS avg (vsync). Phase 5 runs measured ~28–31 FPS, but the machine was thermally throttling (CPU 100 °C) with another game using ~3 cores; A/B tests showed wildlife ≈0% and the view-model camera ≈10% of frame time. Re-measure on an idle machine. |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
 
 ## Environment used
@@ -83,6 +83,22 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - Integration test `build_lock_and_persist_a_base`: builds over UDP, stranger is refused by
   the door, owner opens it, base and door survive a server restart.
 
+### Phase 5 — Combat and AI ✅
+- `corrosion_gameplay::combat`: hit zones (head ×1.6, legs ×0.75), armour, bleeding, structure
+  damage by tier (melee barely scratches stone/metal), projectile ballistics, weapon spread.
+- `corrosion_gameplay::ai`: deer, rabbit (passive), wolf (hostile), bear (defensive); idle/roam/
+  flee/chase/attack/return state machine; crouching halves detection; per-biome spawn weights.
+- Server: one combat system for melee + ranged + projectiles (sub-stepped, server simulated),
+  reload, ammo, durability; hits resolve against terrain, objects, structures, players, animals and
+  corpses; kill attribution; death drops a lootable bag; wildlife population manager (spawns out of
+  sight, sleeps animals > 350 m from players, thinks 4 Hz near / 0.5 Hz far); animal attacks;
+  harvestable corpses (bone knife best); `/spawn deer|rabbit|wolf|bear` admin command.
+- Client: animated low-poly animals and corpses, first-person held item on its own camera layer,
+  torch light (local and remote), arrow/bullet tracers, hit marker, directional damage vignette, R reload.
+- Recipes: spears, hunting bow, arrows, cleaver, scrap pistol, pistol rounds, scrap chestplate, fuel.
+- Integration test `combat_pvp_ranged_and_hunting`.
+- Dev toggles for A/B profiling: `CORROSION_PERF_NO_VIEWMODEL`, `CORROSION_PERF_NO_ANIMALS`.
+
 ### Phase 6 groundwork (done early, by design) ✅
 - `corrosion_network`: renet channels, postcard messages, connect-token user data.
 - `corrosion_server`: headless Bevy ECS server, dedicated binary `corrosion-server` and
@@ -120,7 +136,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 ## Known issues / limitations
 
-- Building pieces cannot be damaged yet (raiding arrives with combat in Phase 5).
+- No explosives yet; raiding stone/metal by melee is deliberately very slow.
 - Each building piece is its own entity (batched by Bevy); very large bases may need merged meshes.
 - No tool cupboard / team authorisation UI yet: only the building's creator is an owner.
 - Ground uses one tiling detail texture; a proper terrain shader is planned (Phase 7).
@@ -128,30 +144,21 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 - Remote players have no name tags or held-item models yet.
 - Server logs printed before the log plugin starts (world load messages) are not shown.
 
-## Next tasks (Phase 5 — Combat and AI)
+## Next tasks
 
-1. Melee hits on players (server ray vs player capsules, damage minus armour protection,
-   bleeding chance, PvP toggle), on wildlife and on building pieces/deployables (raiding:
-   damage by tool vs tier, piece destruction with collapse).
-2. Ranged: bow + arrows and scrap pistol: server-simulated projectiles (gravity, travel time),
-   ammo in magazine, reload (R), durability.
-3. Wildlife (`corrosion_gameplay::ai`): deer, rabbit (passive, flee), wolf (hostile, packs),
-   bear (defensive/hostile); state machine idle/roam/flee/chase/attack/return, ticked at
-   reduced rates by distance to players; spawning per biome with caps; corpses harvestable for
-   raw meat, leather, bone fragments, animal fat (bone knife bonus).
-4. Client: remote animal rendering (low-poly models + simple animation), hit markers, damage
-   feedback, view-model swing animation, ammo HUD.
-5. Recipes: spears, bow, arrows, cleaver, pistol + rounds, hide clothing, bone helmet, low grade fuel.
-
-Later phases: multiplayer polish/server browser (6), audio/weather/terrain shader/settings
-polish (7), expansion (8).
+1. Optional Epic Online Services relay/lobbies behind a cargo feature + AGPL linking exception
+   (check EOS P2P Linux support first); document playit.gg for hosting without port forwarding.
+2. Visual pass: better models, ground textures (terrain shader), item icons.
+3. Phase 7: audio (procedural placeholder sounds), weather (rain, fog, wind), sky, grass.
+4. World content: roads, ruins, abandoned buildings; server browser (Cloudflare Workers list).
+5. Release build + performance pass on an idle machine.
 
 ## Commands to resume
 
 ```sh
 cd ~/Documents/corrosion
 cargo build                                  # debug build (deps optimised)
-cargo test --workspace                       # 112 tests incl. UDP integration tests
+cargo test --workspace                       # 125 tests incl. UDP integration tests
 cargo clippy --workspace --all-targets
 cargo run                                    # play
 ./target/debug/corrosion --autotest /tmp/at  # end-to-end checks + screenshots, exit code = result

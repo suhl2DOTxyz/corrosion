@@ -24,7 +24,7 @@ impl Plugin for EnvironmentPlugin {
             .add_systems(OnExit(AppState::InGame), restore_menu_clear_color)
             .add_systems(
                 Update,
-                (advance_time, update_sky, follow_water, apply_graphics_settings)
+                (advance_time, update_sky, sync_view_sun, follow_water, apply_graphics_settings)
                     .chain()
                     .run_if(in_state(AppState::InGame)),
             );
@@ -63,6 +63,10 @@ pub struct Sun;
 
 #[derive(Component)]
 pub struct Moon;
+
+/// Shadowless sun copy that lights only the first-person view model.
+#[derive(Component)]
+pub struct ViewSun;
 
 #[derive(Component)]
 pub struct WaterSurface;
@@ -105,6 +109,17 @@ fn spawn_environment(
         DespawnOnExit(AppState::InGame),
         Name::new("Sun"),
     ));
+    // The held-item camera gets its own shadowless copy of the sun: lights on
+    // a camera's layers cast shadow cascades for that camera, and rendering the
+    // whole scene's cascades twice halved the frame rate on integrated GPUs.
+    commands.spawn((
+        ViewSun,
+        DirectionalLight { illuminance: 10_000.0, shadow_maps_enabled: false, ..default() },
+        Transform::default(),
+        bevy::camera::visibility::RenderLayers::layer(crate::viewmodel::VIEW_LAYER),
+        DespawnOnExit(AppState::InGame),
+        Name::new("View-model sun"),
+    ));
     commands.spawn((
         Moon,
         DirectionalLight {
@@ -114,6 +129,7 @@ fn spawn_environment(
             ..default()
         },
         Transform::default(),
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::viewmodel::VIEW_LAYER]),
         DespawnOnExit(AppState::InGame),
         Name::new("Moon"),
     ));
@@ -205,6 +221,16 @@ fn update_sky(
     }
 }
 
+fn sync_view_sun(
+    sun: Query<(&DirectionalLight, &Transform), (With<Sun>, Without<ViewSun>)>,
+    mut view_sun: Query<(&mut DirectionalLight, &mut Transform), (With<ViewSun>, Without<Sun>)>,
+) {
+    let (Ok((s, st)), Ok((mut v, mut vt))) = (sun.single(), view_sun.single_mut()) else { return };
+    v.illuminance = s.illuminance;
+    v.color = s.color;
+    *vt = *st;
+}
+
 fn smooth(e0: f32, e1: f32, x: f32) -> f32 {
     corrosion_shared::math::smoothstep(e0, e1, x)
 }
@@ -223,9 +249,10 @@ fn follow_water(
 fn apply_graphics_settings(
     mut commands: Commands,
     settings: Res<ClientSettings>,
-    mut applied: Local<Option<crate::settings::GraphicsSettings>>,
+    mut applied: Local<Option<(crate::settings::GraphicsSettings, bool)>>,
     mut shadow_map: ResMut<DirectionalLightShadowMap>,
     cams: Query<Entity, With<PlayerCamera>>,
+    view_cams: Query<Entity, With<crate::viewmodel::ViewCamera>>,
     mut projections: Query<&mut Projection, With<PlayerCamera>>,
     mut sun: Query<(Entity, &mut DirectionalLight), With<Sun>>,
 ) {
@@ -234,10 +261,17 @@ fn apply_graphics_settings(
         return;
     };
     let g = &settings.graphics;
-    if applied.as_ref() == Some(g) {
+    let view_cam = view_cams.single().ok();
+    // Re-apply when the settings change, and once more when the view-model camera appears.
+    let key = (g.clone(), view_cam.is_some());
+    if applied.as_ref() == Some(&key) {
         return;
     }
-    *applied = Some(g.clone());
+    *applied = Some(key);
+    let msaa = if matches!(g.quality, Quality::High | Quality::Ultra) { Msaa::Sample4 } else { Msaa::Off };
+    if let Some(v) = view_cam {
+        commands.entity(v).insert(msaa);
+    }
 
     match g.quality {
         Quality::Low => {

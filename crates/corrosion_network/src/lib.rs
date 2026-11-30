@@ -12,6 +12,7 @@
 
 use std::time::Duration;
 
+use corrosion_gameplay::ai::Species;
 use corrosion_gameplay::building::{Building, BuildingId, PieceId, PieceKind, Tier};
 use corrosion_gameplay::deployables::{Deployable, DeployableId};
 use corrosion_gameplay::movement::MoveMode;
@@ -24,7 +25,7 @@ use renet::{ChannelConfig, ConnectionConfig, SendType};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Changes whenever the wire format changes incompatibly.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 /// Netcode protocol id ("CORROSN" + version byte).
 pub const PROTOCOL_ID: u64 = 0x434F_5252_4F53_4E00 | PROTOCOL_VERSION as u64;
 pub const DEFAULT_PORT: u16 = 28_015;
@@ -163,6 +164,8 @@ pub enum ClientMessage {
     ToggleBurning { id: DeployableId },
     /// Stop looking into a container.
     CloseContainer,
+    /// Reload the ranged weapon in the active hotbar slot.
+    Reload,
 }
 
 /// Kind of a replicated entity (sent once, when it starts being replicated).
@@ -170,6 +173,8 @@ pub enum ClientMessage {
 pub enum EntityKind {
     Player { name: String },
     DroppedItem { item: ItemId, count: u16 },
+    Animal { species: Species },
+    Corpse { species: Species },
 }
 
 /// Per-entity state in a snapshot.
@@ -246,6 +251,12 @@ pub enum ServerMessage {
     SleepingBags(Vec<(DeployableId, Vec3)>),
     /// Building pieces you may build on / doors you may open.
     Authorised(Vec<BuildingId>),
+    /// Your attack hit a creature or player.
+    HitConfirm { killed: bool },
+    /// You were hurt; `from` is where the damage came from.
+    Damaged { amount: f32, from: Vec3 },
+    /// A projectile was fired (for visuals; the server simulates the real one).
+    ProjectileFired { origin: Vec3, velocity: Vec3, gravity_scale: f32, arrow: bool },
 }
 
 #[derive(Debug)]

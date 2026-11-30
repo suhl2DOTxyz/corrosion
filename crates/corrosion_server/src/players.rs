@@ -6,8 +6,6 @@ use bevy_renet::RenetServer;
 use corrosion_gameplay::gathering::BARE_HANDS;
 use corrosion_gameplay::movement::{MoveMode, fall_damage};
 use corrosion_gameplay::survival::{Exposure, Vitals};
-use corrosion_items::def::MeleeDef;
-use corrosion_items::inventory::MAX_CONDITION;
 use corrosion_items::{ContainerId, ItemStack, SlotRef};
 use corrosion_network::{Channel, ClientMessage, InventoryAction, ServerMessage};
 use corrosion_shared::{Vec3, WATER_LEVEL};
@@ -132,19 +130,8 @@ fn validate_move(state: &ServerState, body: &Body, vitals: &Vitals, pos: Vec3, m
     None
 }
 
-/// Melee stats of the active hotbar item (bare hands if none).
-fn active_melee(state: &ServerState, inv: &PlayerInv) -> (MeleeDef, Option<usize>) {
-    let slot = inv.active as usize;
-    if let Some(stack) = inv.inv.hotbar.get(slot)
-        && let Some(m) = &state.data.items.get(stack.item).melee
-    {
-        return (m.clone(), Some(slot));
-    }
-    (BARE_HANDS, None)
-}
-
 /// Adds items to a player's inventory, dropping whatever does not fit.
-fn give(commands: &mut Commands, state: &mut ServerState, inv: &mut PlayerInv, sync: &mut SyncState, at: Vec3, stack: ItemStack) {
+pub fn give(commands: &mut Commands, state: &mut ServerState, inv: &mut PlayerInv, sync: &mut SyncState, at: Vec3, stack: ItemStack) {
     sync.gained.push(stack);
     sync.inventory = true;
     if let Some(rest) = inv.inv.add(&state.data.items, stack) {
@@ -224,6 +211,7 @@ pub fn handle_actions(
                     }
                     *body = Body::at(fresh.position, fresh.yaw, now);
                     vitals.0 = fresh.vitals;
+                    vitals.1 = None;
                     inv.inv = fresh.inventory;
                     inv.active = 0;
                     crafting.queue = Default::default();
@@ -240,50 +228,8 @@ pub fn handle_actions(
             ClientMessage::SelectSlot(s) => {
                 inv.active = (*s).min(5);
             }
-            ClientMessage::Primary { origin, dir } => {
-                let (melee, slot) = active_melee(state, &inv);
-                if now + 0.08 < cd.next_primary {
-                    continue; // swinging faster than the tool allows
-                }
-                cd.next_primary = now + melee.swing_time as f64;
-                body.swing_until = now + 0.3;
-                let eye = body.eye(&state.move_params);
-                let dir = dir.normalize_or_zero();
-                if origin.distance(eye) > 1.5 || dir == Vec3::ZERO {
-                    continue;
-                }
-                let hit = state.with_collision(|col| col.raycast(eye, dir, melee.range + 0.3));
-                let Some((ray_hit, HitTarget::Object(id))) = hit else { continue };
-                let Some(object) = state.objects.get(id) else { continue };
-                let Some(result) = state.nodes.gather(&state.node_table, &object, &melee, false, now) else { continue };
-                // Tool wear.
-                if let Some(slot) = slot
-                    && let Some(stack) = inv.inv.hotbar.slots[slot].as_mut()
-                    && state.data.items.get(stack.item).durable
-                {
-                    let wear = (melee.wear_per_hit * MAX_CONDITION as f32).round() as u16;
-                    stack.condition = stack.condition.saturating_sub(wear.max(1));
-                    if stack.condition == 0 {
-                        inv.inv.hotbar.slots[slot] = None;
-                        send(&mut server, player.client_id, Channel::Reliable, &ServerMessage::Notice("Your tool broke".into()));
-                    }
-                    sync.inventory = true;
-                }
-                let rate = state.config.gather_rate;
-                for mut s in result.items {
-                    s.count = ((s.count as f32) * rate).round().max(1.0) as u16;
-                    give(&mut commands, state, &mut inv, &mut sync, body.position, s);
-                }
-                send(
-                    &mut server,
-                    player.client_id,
-                    Channel::Reliable,
-                    &ServerMessage::NodeHit { id, point: ray_hit.point, health_fraction: result.health_fraction },
-                );
-                if result.depleted {
-                    broadcast(&mut server, Channel::Reliable, &ServerMessage::ObjectsRemoved(vec![id]));
-                }
-            }
+            // Attacks are handled by `combat::handle_combat`.
+            ClientMessage::Primary { .. } => {}
             ClientMessage::Interact { origin, dir } => {
                 if now + 0.05 < cd.next_interact {
                     continue;
@@ -422,6 +368,34 @@ fn run_command(
             }
             None => "usage: /time <hour>".into(),
         },
+        "/spawn" => {
+            use corrosion_gameplay::ai::{Brain, Intent, Species};
+            let species = match args.first().copied() {
+                Some("deer") => Species::Deer,
+                Some("rabbit") => Species::Rabbit,
+                Some("wolf") => Species::Wolf,
+                Some("bear") => Species::Bear,
+                _ => return "usage: /spawn deer|rabbit|wolf|bear".into(),
+            };
+            let (fwd, _) = corrosion_gameplay::movement::yaw_basis(body.yaw);
+            let mut pos = body.position + fwd * 6.0;
+            pos.y = state.generator.ground_height(pos.x, pos.z);
+            let net_id = state.alloc_net_id();
+            commands.spawn(crate::animals::Animal {
+                net_id,
+                species,
+                brain: Brain::new(species, pos, net_id.0 as u64),
+                health: species.def().health,
+                position: pos,
+                yaw: body.yaw,
+                intent: Intent { heading: Vec3::ZERO, speed: 0.0, attack: false },
+                next_think: state.clock + 1.0,
+                attack_ready: 0.0,
+                attacking_until: 0.0,
+                last_attacked: None,
+            });
+            format!("Spawned a {species:?} at {:.0} {:.0}", pos.x, pos.z)
+        }
         "/heal" => {
             vitals.health = 100.0;
             vitals.food = 100.0;
@@ -503,16 +477,18 @@ pub fn tick_vitals(
         sync.vitals_timer -= dt;
         if vitals.0.is_dead() || report.died {
             let v = &vitals.0;
-            let cause = if v.water <= 0.0 {
-                "You died of thirst"
+            let cause: String = if let Some(c) = vitals.1.clone() {
+                c
+            } else if v.water <= 0.0 {
+                "You died of thirst".into()
             } else if v.food <= 0.0 {
-                "You starved to death"
+                "You starved to death".into()
             } else if v.feels_like_c < 0.0 {
-                "You froze to death"
+                "You froze to death".into()
             } else if v.bleeding > 0.0 {
-                "You bled out"
+                "You bled out".into()
             } else {
-                "You died"
+                "You died".into()
             };
             info!("'{}' died: {cause}", player.name);
             commands.entity(entity).insert(Dead);
@@ -526,14 +502,12 @@ pub fn tick_vitals(
                 .chain(i.wear.slots.iter_mut())
                 .filter_map(Option::take)
                 .collect();
-            for (i, s) in all.into_iter().enumerate() {
-                let a = i as f32 * 2.4;
-                let at = body.position + Vec3::new(a.cos(), 0.0, a.sin()) * (0.4 + i as f32 * 0.05);
-                drop_stack(&mut commands, &mut state, at, s);
-            }
+            // Everything goes into a lootable bag where the player fell.
+            let at = Vec3::new(body.position.x, state.generator.ground_height(body.position.x, body.position.z).max(body.position.y.min(body.position.y)), body.position.z);
+            crate::structures::spawn_loot_bag(&mut state, &mut server, at, all, &player.identity);
             sync.inventory = true;
             sync.vitals_timer = 0.0;
-            send(&mut server, player.client_id, Channel::Reliable, &ServerMessage::Died { cause: cause.into() });
+            send(&mut server, player.client_id, Channel::Reliable, &ServerMessage::Died { cause });
         }
     }
 }
