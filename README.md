@@ -113,7 +113,42 @@ cargo clippy --workspace --all-targets
 | F3 | Toggle debug overlay |
 | F12 | Screenshot (saved to `~/.config/corrosion/screenshots/`) |
 
-## Multiplayer
+## Playing with friends
+
+There are three ways to play together. None of them needs an account.
+
+### 1. Host your single-player world
+
+Open **Settings → Single player → Friends can join** and set it to **On**, then
+press **Play**. Your world now listens on UDP port 28015. Friends use **Connect
+to server** and enter your address. Admin commands are disabled while hosting.
+
+They can reach you in one of these ways:
+
+* **Same network (LAN):** your local IP, e.g. `192.168.1.20:28015`.
+* **Port forwarding:** forward UDP port 28015 on your router to your PC, then
+  share your public IP.
+* **playit.gg (no port forwarding, free):** playit gives your PC a public UDP address.
+  1. Install the agent: `yay -S playit-bin` (AUR), or the installer from
+     [playit.gg/download/linux](https://playit.gg/download/linux).
+  2. Run `playit setup` (or `playit`) and claim the agent to a free playit.gg account.
+  3. In the playit.gg dashboard, create a **UDP** tunnel to local port **28015**.
+  4. Share the tunnel address (`something.playit.gg:12345`) with your friends.
+
+  Traffic goes through playit's servers, which adds a little latency.
+
+### 2. Run a dedicated server
+
+See below. A free always-on option is an Oracle Cloud "Always Free" ARM VM
+(build with `cargo build --release -p corrosion_server` on the VM, then open
+UDP 28015 in both the OCI security list and the VM firewall). The same
+playit.gg tunnel also works for a dedicated server at home.
+
+### 3. Epic Online Services (planned, optional)
+
+An optional EOS relay/lobby transport is planned; see [docs/EOS.md](docs/EOS.md).
+
+## Dedicated servers
 
 Run a dedicated server (headless, no GPU needed):
 
@@ -174,4 +209,5 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for design decisions.
 ## License
 
 CORROSION is free software under the GNU Affero General Public License v3.0
-or later. See [LICENSE](LICENSE).
+or later. See [LICENSE](LICENSE) and the additional permission for the
+optional Epic Online Services SDK in [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md).

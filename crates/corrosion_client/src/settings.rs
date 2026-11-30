@@ -138,6 +138,22 @@ impl Default for ControlSettings {
     }
 }
 
+/// Single-player world hosting.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HostingSettings {
+    /// Listen on all interfaces so friends can join your single-player world.
+    pub allow_friends: bool,
+    /// UDP port to listen on when hosting.
+    pub port: u16,
+}
+
+impl Default for HostingSettings {
+    fn default() -> Self {
+        Self { allow_friends: false, port: 28_015 }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PlayerSettings {
@@ -159,6 +175,7 @@ pub struct ClientSettings {
     pub audio: AudioSettings,
     pub controls: ControlSettings,
     pub player: PlayerSettings,
+    pub hosting: HostingSettings,
 }
 
 impl ClientSettings {
@@ -208,6 +225,9 @@ impl ClientSettings {
             *v = v.clamp(0.0, 1.0);
         }
         self.controls.mouse_sensitivity = self.controls.mouse_sensitivity.clamp(0.05, 10.0);
+        if self.hosting.port < 1024 {
+            self.hosting.port = HostingSettings::default().port;
+        }
         self.player.name = sanitize_name(&self.player.name);
         self
     }

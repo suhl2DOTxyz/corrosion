@@ -158,9 +158,25 @@ pub struct EmbeddedServer {
 }
 
 impl EmbeddedServer {
-    /// Loads the world and starts serving on `127.0.0.1` with an OS-assigned port.
+    /// Loads the world and starts serving on `127.0.0.1` with an OS-assigned port
+    /// (private single player).
     pub fn start(config: ServerConfig) -> Result<Self, String> {
         let socket = UdpSocket::bind("127.0.0.1:0").map_err(|e| format!("cannot bind loopback socket: {e}"))?;
+        Self::start_on(config, socket)
+    }
+
+    /// Hosts the world on all interfaces at `config.port`, so friends can join
+    /// (directly, via port forwarding, or through a playit.gg UDP tunnel).
+    /// `addr` is still a loopback address for the host's own client.
+    pub fn start_hosted(config: ServerConfig) -> Result<Self, String> {
+        let port = config.port;
+        let socket = UdpSocket::bind(("0.0.0.0", port)).map_err(|e| format!("cannot listen on UDP port {port}: {e}"))?;
+        let mut s = Self::start_on(config, socket)?;
+        s.addr = SocketAddr::from(([127, 0, 0, 1], port));
+        Ok(s)
+    }
+
+    fn start_on(config: ServerConfig, socket: UdpSocket) -> Result<Self, String> {
         let addr = socket.local_addr().map_err(|e| e.to_string())?;
         let state = load_state(config)?;
         let shutdown = ShutdownSignal(Arc::new(AtomicBool::new(false)));

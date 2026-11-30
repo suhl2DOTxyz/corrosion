@@ -522,3 +522,18 @@ fn connect_gather_replicate_and_persist() {
     drop(server2);
     let _ = std::fs::remove_dir_all(&save);
 }
+
+#[test]
+fn hosted_world_accepts_players_on_its_public_port() {
+    let save = temp_save("hosted");
+    let port = 38_000 + (std::process::id() % 2000) as u16;
+    let cfg = ServerConfig { port, ..config(save.clone()) };
+    let server = EmbeddedServer::start_hosted(cfg).expect("hosted server starts");
+    assert_eq!(server.addr.port(), port);
+    // A friend connects to the machine's port (any interface), not the loopback-only socket.
+    let mut friend = TestClient::connect(SocketAddr::from(([127, 0, 0, 1], port)), "Friend", [0xE5; 16]);
+    friend.wait_for_welcome();
+    assert!(friend.welcome.is_some());
+    drop(server);
+    let _ = std::fs::remove_dir_all(&save);
+}

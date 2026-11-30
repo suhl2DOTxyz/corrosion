@@ -206,17 +206,24 @@ fn begin_connection(
             } else {
                 1337
             };
+            // Hosting for friends turns off admin commands, which would apply to everyone.
+            let hosting = settings.hosting.allow_friends && crate::autotest::autotest_dir().is_none();
             let config = ServerConfig {
-                name: "Single Player".into(),
+                name: format!("{}'s world", settings.player.name),
                 motd: String::new(),
                 save_dir,
                 world_seed: seed,
-                max_players: 4,
+                max_players: if hosting { 8 } else { 4 },
                 autosave_secs: 120,
-                allow_cheats: true,
+                allow_cheats: !hosting,
+                port: settings.hosting.port,
                 ..Default::default()
             };
-            match EmbeddedServer::start(config) {
+            let started = if hosting { EmbeddedServer::start_hosted(config) } else { EmbeddedServer::start(config) };
+            if hosting && started.is_ok() {
+                info!("Hosting single-player world for friends on UDP port {}", settings.hosting.port);
+            }
+            match started {
                 Ok(s) => (s.addr, Some(s), "singleplayer".to_string()),
                 Err(e) => return fail(format!("Could not start the world: {e}"), &mut menu_msg, &mut next),
             }

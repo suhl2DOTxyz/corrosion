@@ -47,6 +47,7 @@ enum Opt {
     Effects,
     Ambient,
     UiVolume,
+    HostFriends,
 }
 
 const RESOLUTIONS: [[u32; 2]; 7] = [[1280, 720], [1366, 768], [1600, 900], [1920, 1080], [2560, 1080], [2560, 1440], [3840, 2160]];
@@ -83,6 +84,7 @@ fn adjust(opt: Opt, delta: i32, s: &mut ClientSettings) {
         Opt::Effects => s.audio.effects_volume = ((s.audio.effects_volume + 0.1 * d) * 10.0).round().clamp(0.0, 10.0) / 10.0,
         Opt::Ambient => s.audio.ambient_volume = ((s.audio.ambient_volume + 0.1 * d) * 10.0).round().clamp(0.0, 10.0) / 10.0,
         Opt::UiVolume => s.audio.ui_volume = ((s.audio.ui_volume + 0.1 * d) * 10.0).round().clamp(0.0, 10.0) / 10.0,
+        Opt::HostFriends => s.hosting.allow_friends = !s.hosting.allow_friends,
     }
 }
 
@@ -116,6 +118,13 @@ fn value_text(opt: Opt, s: &ClientSettings) -> String {
         Opt::Effects => pct(s.audio.effects_volume),
         Opt::Ambient => pct(s.audio.ambient_volume),
         Opt::UiVolume => pct(s.audio.ui_volume),
+        Opt::HostFriends => {
+            if s.hosting.allow_friends {
+                format!("On (UDP {})", s.hosting.port)
+            } else {
+                "Off".into()
+            }
+        }
     }
 }
 
@@ -136,6 +145,7 @@ fn label(opt: Opt) -> &'static str {
         Opt::Effects => "Effects volume",
         Opt::Ambient => "Ambient volume",
         Opt::UiVolume => "Interface volume",
+        Opt::HostFriends => "Friends can join",
     }
 }
 
@@ -221,6 +231,9 @@ fn open_close(
                             }
                         });
                         cols.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
+                            section(c, "SINGLE PLAYER");
+                            option_row(c, Opt::HostFriends, &s);
+                            c.spawn(text("Applies next time you press Play. See README: playit.gg", 12.0, theme::TEXT_DIM));
                             section(c, "MOUSE");
                             for o in [Opt::Sensitivity, Opt::InvertY] {
                                 option_row(c, o, &s);

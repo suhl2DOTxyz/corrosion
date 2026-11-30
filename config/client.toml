@@ -28,3 +28,7 @@ invert_y = false
 
 [player]
 name = "Survivor"
+
+[hosting]
+allow_friends = false       # host your single-player world so friends can join
+port = 28015                # UDP port (forward it, or tunnel it with playit.gg)
