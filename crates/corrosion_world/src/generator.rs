@@ -273,11 +273,18 @@ fn classify(h: f32, temperature: f32, moisture: f32, mountain: f32, swamp: f32) 
     if h > 72.0 || (mountain > 0.55 && h > 38.0) {
         return Biome::RockyMountains;
     }
+    if temperature < 0.27 {
+        return Biome::Tundra;
+    }
     if temperature > 0.74 && moisture < 0.5 {
         return Biome::Desert;
     }
     if swamp > 0.5 {
         return Biome::Swamp;
+    }
+    // Cooler forests have turned.
+    if moisture > 0.42 && temperature < 0.4 {
+        return Biome::AutumnWoodland;
     }
     if moisture > 0.6 {
         return Biome::DenseWoodland;

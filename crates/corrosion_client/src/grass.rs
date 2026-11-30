@@ -58,6 +58,8 @@ fn density(b: Biome) -> f32 {
         Biome::RockyMountains => 0.12,
         Biome::Desert => 0.04,
         Biome::Snow | Biome::Ocean => 0.0,
+        Biome::Tundra => 0.35,
+        Biome::AutumnWoodland => 0.45,
     }
 }
 

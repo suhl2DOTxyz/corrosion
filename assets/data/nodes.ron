@@ -22,4 +22,7 @@
     (kind: StoneNode,  gather: Hit(Stone), health: 200.0, yields: [("stone", 600), ("metal_ore", 20)], respawn: 1800.0),
     (kind: MetalNode,  gather: Hit(Stone), health: 220.0, yields: [("metal_ore", 300), ("stone", 150)], respawn: 1800.0),
     (kind: SulfurNode, gather: Hit(Stone), health: 220.0, yields: [("sulfur_ore", 300), ("stone", 100)], respawn: 1800.0),
+    (kind: AutumnOak,  gather: Hit(Wood),  health: 160.0, yields: [("wood", 400)], respawn: 1500.0),
+    (kind: AutumnBirch, gather: Hit(Wood), health: 100.0, yields: [("wood", 250)], respawn: 1200.0),
+    (kind: Mushroom,   gather: Pickup,     health: 1.0,   yields: [("mushroom", 3)], respawn: 700.0),
 ]

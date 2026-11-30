@@ -16,8 +16,9 @@ headless dedicated server.
 - **Client-server from day one**: single player runs an embedded authoritative
   server on a background thread and connects over loopback UDP, which is exactly the
   same path as connecting to a dedicated server by IP
-- Deterministic procedural island worlds (seed + size), 8 land biomes: coast,
-  grassland, temperate forest, dense woodland, swamp, desert, rocky mountains, snowfields
+- Deterministic procedural island worlds (seed + size, 1–8 km), 10 land biomes: coast,
+  grassland, temperate forest, autumn woodland, dense woodland, swamp, desert, rocky
+  mountains, tundra, snowfields
 - Streamed terrain chunks with 4 LOD levels built on background threads
 - 16 kinds of procedurally modelled trees, plants, rocks and ore deposits, merged
   per chunk into single draw calls with 3 LODs, and collidable

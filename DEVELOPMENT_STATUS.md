@@ -244,6 +244,15 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - Saves record `WORLDGEN_VERSION`; loading an older world keeps players and buildings but
   resets depleted resource nodes (their ids may name other objects now).
 
+### Phase 8 — New biomes and resources ✅
+- Tundra (cold belt below the snowfields: sparse grass with lingering snow patches, dead
+  trees, frosted pines, rocks, dry shrubs; wolves; snowfall instead of rain; −5 °C) and
+  Autumn Woodland (cool forests: red/orange autumn oaks, yellow autumn birches, pines,
+  leaf-litter floor; deer, bears; birdsong). Default map: 4 % each.
+- Mushrooms: new forage (dense woodland, swamp, autumn woodland, tundra) → food that also heals.
+- `WORLDGEN_VERSION` 3 (older saves reset resource nodes, keep players and buildings).
+- Autotest visits both new biomes (9-biome tour).
+
 ### Epic Online Services join codes ✅ (verified live)
 - `crates/corrosion_eos`: SDK loaded at runtime (libloading; nothing proprietary linked),
   hand-written FFI with layouts verified against the real headers, one service thread doing

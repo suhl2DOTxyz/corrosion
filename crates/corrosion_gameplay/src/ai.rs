@@ -168,6 +168,12 @@ impl Species {
             (Species::Wolf, TemperateForest | RockyMountains) => 1.0,
             (Species::Bear, DenseWoodland | RockyMountains) => 1.5,
             (Species::Bear, Snow | Swamp) => 0.8,
+            (Species::Deer, AutumnWoodland) => 3.0,
+            (Species::Deer, Tundra) => 0.8,
+            (Species::Rabbit, Tundra | AutumnWoodland) => 1.0,
+            (Species::Wolf, Tundra) => 2.0,
+            (Species::Wolf, AutumnWoodland) => 0.5,
+            (Species::Bear, AutumnWoodland) => 1.0,
             _ => 0.0,
         }
     }

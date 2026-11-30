@@ -204,7 +204,7 @@ fn find_biome_targets(world: &GameWorld) -> Vec<(Biome, Vec3)> {
     let g = &world.generator;
     let size = g.size();
     let mut out = Vec::new();
-    for biome in [Biome::TemperateForest, Biome::Grassland, Biome::DenseWoodland, Biome::Desert, Biome::Swamp, Biome::RockyMountains, Biome::Snow] {
+    for biome in [Biome::TemperateForest, Biome::Grassland, Biome::DenseWoodland, Biome::AutumnWoodland, Biome::Desert, Biome::Swamp, Biome::RockyMountains, Biome::Tundra, Biome::Snow] {
         let step = 48.0;
         let mut z = step;
         'search: while z < size - step {

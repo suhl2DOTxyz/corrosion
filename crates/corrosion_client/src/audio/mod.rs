@@ -420,8 +420,8 @@ fn ambience_mix(
             wet += 1;
         }
     }
-    let leafy = matches!(biome, Biome::TemperateForest | Biome::DenseWoodland | Biome::Grassland | Biome::Swamp);
-    let exposed = matches!(biome, Biome::Snow | Biome::RockyMountains | Biome::Desert | Biome::Coastal);
+    let leafy = matches!(biome, Biome::TemperateForest | Biome::DenseWoodland | Biome::Grassland | Biome::Swamp | Biome::AutumnWoodland);
+    let exposed = matches!(biome, Biome::Snow | Biome::RockyMountains | Biome::Desert | Biome::Coastal | Biome::Tundra);
     let w = weather.current;
     // Animals fall quiet in the rain; wind follows the weather.
     let calm = 1.0 - w.rain.max(w.storm);

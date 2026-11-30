@@ -321,7 +321,7 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
                 m.cone(Vec3::Y * base_y, radius, height, sides, green, snow.then_some(SNOW), &mut rng, hi);
             }
         }
-        ObjectKind::OakTree => {
+        ObjectKind::OakTree | ObjectKind::AutumnOak => {
             let h = rng.range(3.0, 3.8);
             if !far {
                 m.cylinder(Vec3::ZERO, Vec3::Y * h, 0.45, 0.3, if hi { 7 } else { 4 }, BARK, &mut rng, false);
@@ -334,7 +334,13 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
                 }
             }
             let blobs = if far { 1 } else if hi { 5 } else { 2 };
-            let leaf = shade(LEAF_GREEN, rng.range(0.85, 1.12));
+            let leaf = if kind == ObjectKind::AutumnOak {
+                // Each tree turns its own shade of orange, red or bronze.
+                let t = rng.next_f32();
+                shade(mix([0.72, 0.3, 0.08], [0.62, 0.16, 0.08], t), rng.range(0.85, 1.1))
+            } else {
+                shade(LEAF_GREEN, rng.range(0.85, 1.12))
+            };
             m.surface = Surface::Foliage;
             for i in 0..blobs {
                 let a = i as f32 / blobs as f32 * TAU + rng.range(0.0, 0.8);
@@ -343,7 +349,7 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
                 m.blob(Vec3::Y * (h + 1.6) + off, Vec3::new(r, r * 0.8, r), hi, 0.18, leaf, &mut rng, |_, _| None);
             }
         }
-        ObjectKind::BirchTree => {
+        ObjectKind::BirchTree | ObjectKind::AutumnBirch => {
             let h = rng.range(6.0, 7.5);
             if !far {
                 let segs = if hi { 5 } else { 2 };
@@ -361,7 +367,8 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
                 let y = h * (0.6 + 0.4 * i as f32 / blobs as f32);
                 let off = Vec3::new(rng.range(-0.8, 0.8), 0.0, rng.range(-0.8, 0.8));
                 let r = if blobs == 1 { 2.0 } else { rng.range(1.1, 1.6) };
-                m.blob(Vec3::Y * y + off, Vec3::new(r, r * 1.2, r), hi, 0.2, BIRCH_LEAF, &mut rng, |_, _| None);
+                let leaf = if kind == ObjectKind::AutumnBirch { [0.82, 0.62, 0.14] } else { BIRCH_LEAF };
+                m.blob(Vec3::Y * y + off, Vec3::new(r, r * 1.2, r), hi, 0.2, leaf, &mut rng, |_, _| None);
             }
         }
         ObjectKind::DeadTree => {
@@ -473,6 +480,20 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
                 } else {
                     m.cone(top - Vec3::Y * 0.4, 0.3, 0.5, 3, leaf, None, &mut rng, false);
                 }
+            }
+        }
+        ObjectKind::Mushroom => {
+            // A small cluster of pale stems with brown caps.
+            for k in 0..if hi { 5 } else { 3 } {
+                let a = k as f32 * 2.4 + rng.range(0.0, 0.6);
+                let d = if k == 0 { 0.0 } else { rng.range(0.08, 0.22) };
+                let base = Vec3::new(a.cos() * d, 0.0, a.sin() * d);
+                let h = rng.range(0.07, 0.16);
+                m.surface = Surface::Plain;
+                m.cylinder(base, base + Vec3::Y * h, 0.018, 0.014, 5, [0.86, 0.82, 0.72], &mut rng, false);
+                m.surface = Surface::Hide;
+                let cap = mix([0.55, 0.36, 0.2], [0.68, 0.48, 0.3], rng.next_f32());
+                m.blob(base + Vec3::Y * h, Vec3::new(0.05, 0.03, 0.05) * rng.range(0.8, 1.4), false, 0.1, cap, &mut rng, |_, _| None);
             }
         }
         ObjectKind::Boulder => {

@@ -24,10 +24,14 @@ pub enum Biome {
     RockyMountains = 7,
     /// Cold northern tundra and snow-capped peaks.
     Snow = 8,
+    /// Cold, sparse land between the meadows and the snowfields.
+    Tundra = 9,
+    /// Cool forests in autumn colours.
+    AutumnWoodland = 10,
 }
 
 impl Biome {
-    pub const ALL: [Biome; 9] = [
+    pub const ALL: [Biome; 11] = [
         Biome::Ocean,
         Biome::Coastal,
         Biome::Grassland,
@@ -37,6 +41,8 @@ impl Biome {
         Biome::Desert,
         Biome::RockyMountains,
         Biome::Snow,
+        Biome::Tundra,
+        Biome::AutumnWoodland,
     ];
 
     pub fn name(self) -> &'static str {
@@ -50,6 +56,8 @@ impl Biome {
             Biome::Desert => "Desert",
             Biome::RockyMountains => "Rocky Mountains",
             Biome::Snow => "Snowfields",
+            Biome::Tundra => "Tundra",
+            Biome::AutumnWoodland => "Autumn Woodland",
         }
     }
 
@@ -65,6 +73,8 @@ impl Biome {
             Biome::Desert => [210, 172, 112],
             Biome::RockyMountains => [116, 110, 101],
             Biome::Snow => [228, 233, 238],
+            Biome::Tundra => [118, 122, 96],
+            Biome::AutumnWoodland => [128, 104, 58],
         };
         [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0]
     }
@@ -88,6 +98,8 @@ impl Biome {
             Biome::RockyMountains => -3.0,
             Biome::Swamp => 2.0,
             Biome::DenseWoodland => -1.0,
+            Biome::Tundra => -5.0,
+            Biome::AutumnWoodland => -1.5,
             _ => 0.0,
         }
     }

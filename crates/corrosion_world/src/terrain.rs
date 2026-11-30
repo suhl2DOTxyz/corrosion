@@ -167,6 +167,9 @@ pub fn biome_layers(b: Biome) -> [f32; LAYERS] {
         Biome::Desert => [0.0, 0.0, 0.9, 0.1, 0.0, 0.0],
         Biome::RockyMountains => [0.0, 0.25, 0.1, 0.65, 0.0, 0.0],
         Biome::Snow => [0.0, 0.0, 0.0, 0.05, 0.95, 0.0],
+        // Patchy snow is added per vertex (see `ground_layers`).
+        Biome::Tundra => [0.55, 0.05, 0.0, 0.2, 0.0, 0.2],
+        Biome::AutumnWoodland => [0.2, 0.8, 0.0, 0.0, 0.0, 0.0],
     }
 }
 
@@ -178,6 +181,8 @@ fn biome_tint(b: Biome) -> [f32; 3] {
         Biome::Swamp => [0.82, 0.88, 0.72],
         Biome::Desert => [1.08, 0.98, 0.88],
         Biome::Snow => [0.97, 1.0, 1.04],
+        Biome::Tundra => [0.9, 0.94, 0.92],
+        Biome::AutumnWoodland => [1.12, 0.96, 0.78],
         _ => [1.0, 1.0, 1.0],
     }
 }
@@ -215,6 +220,11 @@ fn ground_layers(wg: &WorldGen, x: f32, z: f32, h: f32, normal_y: f32, blur: f32
     let k = 0.9 + 0.2 * v;
     tint = [tint[0] * k, tint[1] * k, tint[2] * (0.93 + 0.14 * v)];
 
+    // Tundra: snow lingers in patches.
+    if center.biome == Biome::Tundra {
+        let patch = smoothstep(0.55, 0.7, v);
+        lerp_to(&mut w, LAYER_SNOW, patch * 0.85);
+    }
     // Snow caps on high, flat-ish ground.
     let snow_line = 105.0 + v * 12.0;
     if center.biome != Biome::Desert {

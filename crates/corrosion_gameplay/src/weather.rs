@@ -145,7 +145,7 @@ pub const SNOW_LINE: f32 = 105.0;
 pub fn precipitation(biome: Biome, height: f32) -> Precipitation {
     match biome {
         Biome::Desert => Precipitation::None,
-        Biome::Snow => Precipitation::Snow,
+        Biome::Snow | Biome::Tundra => Precipitation::Snow,
         _ if height > SNOW_LINE => Precipitation::Snow,
         _ => Precipitation::Rain,
     }

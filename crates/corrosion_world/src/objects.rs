@@ -54,6 +54,9 @@ pub enum ObjectKind {
     StoneNode,
     MetalNode,
     SulfurNode,
+    AutumnOak,
+    AutumnBirch,
+    Mushroom,
 }
 
 /// Broad category, used for tool effectiveness and interaction prompts.
@@ -65,7 +68,7 @@ pub enum ObjectClass {
 }
 
 impl ObjectKind {
-    pub const ALL: [ObjectKind; 16] = [
+    pub const ALL: [ObjectKind; 19] = [
         ObjectKind::PineTree,
         ObjectKind::OakTree,
         ObjectKind::BirchTree,
@@ -82,13 +85,16 @@ impl ObjectKind {
         ObjectKind::StoneNode,
         ObjectKind::MetalNode,
         ObjectKind::SulfurNode,
+        ObjectKind::AutumnOak,
+        ObjectKind::AutumnBirch,
+        ObjectKind::Mushroom,
     ];
 
     pub fn class(self) -> ObjectClass {
         use ObjectKind::*;
         match self {
-            PineTree | OakTree | BirchTree | DeadTree | SnowPine | SwampTree | Cactus | PalmTree => ObjectClass::Tree,
-            Bush | BerryBush | DryShrub | Hemp => ObjectClass::Plant,
+            PineTree | OakTree | BirchTree | DeadTree | SnowPine | SwampTree | Cactus | PalmTree | AutumnOak | AutumnBirch => ObjectClass::Tree,
+            Bush | BerryBush | DryShrub | Hemp | Mushroom => ObjectClass::Plant,
             Boulder | StoneNode | MetalNode | SulfurNode => ObjectClass::Rock,
         }
     }
@@ -112,6 +118,9 @@ impl ObjectKind {
             StoneNode => "Stone Deposit",
             MetalNode => "Metal Ore Deposit",
             SulfurNode => "Sulfur Deposit",
+            AutumnOak => "Autumn Oak",
+            AutumnBirch => "Autumn Birch",
+            Mushroom => "Mushrooms",
         }
     }
 
@@ -122,13 +131,13 @@ impl ObjectKind {
         let sphere = |r: f32, lift: f32| Some(Shape::Sphere { center: position + Vec3::Y * (lift * scale), radius: r * scale });
         match self {
             PineTree | SnowPine => cyl(0.32, 10.0),
-            OakTree => cyl(0.42, 8.0),
-            BirchTree => cyl(0.22, 9.0),
+            OakTree | AutumnOak => cyl(0.42, 8.0),
+            BirchTree | AutumnBirch => cyl(0.22, 9.0),
             DeadTree => cyl(0.28, 6.0),
             SwampTree => cyl(0.5, 7.0),
             Cactus => cyl(0.3, 3.0),
             PalmTree => cyl(0.25, 7.0),
-            Bush | BerryBush | DryShrub | Hemp => None,
+            Bush | BerryBush | DryShrub | Hemp | Mushroom => None,
             Boulder => sphere(1.7, 0.4),
             StoneNode | MetalNode | SulfurNode => sphere(0.95, 0.25),
         }
@@ -249,7 +258,7 @@ fn flora(biome: Biome, warm: bool) -> BiomeFlora {
             tree_chance: 0.42,
             trees: Weighted(&[(PineTree, 6.0), (OakTree, 3.0), (DeadTree, 0.5)]),
             plant_chance: 0.14,
-            plants: Weighted(&[(Bush, 4.0), (BerryBush, 1.0), (Hemp, 0.6)]),
+            plants: Weighted(&[(Bush, 4.0), (BerryBush, 1.0), (Hemp, 0.6), (Mushroom, 1.2)]),
             rock_chance: 0.01,
             rocks: Weighted(NODES),
         },
@@ -257,7 +266,7 @@ fn flora(biome: Biome, warm: bool) -> BiomeFlora {
             tree_chance: 0.12,
             trees: Weighted(&[(SwampTree, 4.0), (DeadTree, 2.0)]),
             plant_chance: 0.12,
-            plants: Weighted(&[(Bush, 2.0), (Hemp, 2.0), (DryShrub, 1.0)]),
+            plants: Weighted(&[(Bush, 2.0), (Hemp, 2.0), (DryShrub, 1.0), (Mushroom, 1.5)]),
             rock_chance: 0.004,
             rocks: Weighted(&[(StoneNode, 2.0), (SulfurNode, 1.0)]),
         },
@@ -276,6 +285,22 @@ fn flora(biome: Biome, warm: bool) -> BiomeFlora {
             plants: Weighted(&[(DryShrub, 1.0)]),
             rock_chance: 0.05,
             rocks: Weighted(MOUNTAIN_NODES),
+        },
+        Biome::Tundra => BiomeFlora {
+            tree_chance: 0.025,
+            trees: Weighted(&[(SnowPine, 2.0), (DeadTree, 2.0), (BirchTree, 1.0)]),
+            plant_chance: 0.05,
+            plants: Weighted(&[(DryShrub, 4.0), (BerryBush, 0.8), (Mushroom, 0.4)]),
+            rock_chance: 0.03,
+            rocks: Weighted(MOUNTAIN_NODES),
+        },
+        Biome::AutumnWoodland => BiomeFlora {
+            tree_chance: 0.26,
+            trees: Weighted(&[(AutumnOak, 4.0), (AutumnBirch, 3.0), (PineTree, 1.5)]),
+            plant_chance: 0.12,
+            plants: Weighted(&[(Bush, 2.0), (BerryBush, 1.5), (Mushroom, 2.0), (Hemp, 0.8)]),
+            rock_chance: 0.012,
+            rocks: Weighted(NODES),
         },
         Biome::Snow => BiomeFlora {
             tree_chance: 0.1,
