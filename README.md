@@ -99,6 +99,19 @@ cargo test --workspace
 cargo clippy --workspace --all-targets
 ```
 
+### Desktop launcher and icon
+
+To get CORROSION in your application menu (with its rusted-steel icon, also shown in the
+taskbar on Wayland):
+
+```bash
+cargo build --release
+./packaging/install-desktop.sh            # uses target/release/corrosion
+./packaging/install-desktop.sh --uninstall
+```
+
+The script only writes to `~/.local/share/applications` and `~/.local/share/icons`.
+
 ## Controls
 
 | Input | Action |

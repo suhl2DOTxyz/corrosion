@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=CORROSION
+GenericName=Survival Sandbox
+Comment=Open-world multiplayer survival: gather, build, endure
+Exec=corrosion
+Icon=corrosion
+Terminal=false
+Categories=Game;ActionGame;
+Keywords=survival;sandbox;multiplayer;crafting;
+StartupWMClass=corrosion

@@ -27,6 +27,16 @@ impl Plugin for MenuPlugin {
     }
 }
 
+/// PNG of the game icon, embedded so the menu never depends on asset files.
+pub const ICON_PNG: &[u8] = include_bytes!("../../../assets/icon/corrosion-256.png");
+
+pub fn decode_icon() -> Result<Image, String> {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+    Image::from_buffer(ICON_PNG, ImageType::Extension("png"), CompressedImageFormats::NONE, true, ImageSampler::linear(), RenderAssetUsages::RENDER_WORLD)
+        .map_err(|e| e.to_string())
+}
+
 /// Camera used while no game camera exists, so UI has something to render with.
 #[derive(Component)]
 pub struct MenuCamera;
@@ -70,7 +80,22 @@ fn text_input(value: &str, width: f32) -> impl Bundle {
     )
 }
 
-fn spawn_main_menu(mut commands: Commands, message: Res<MenuMessage>, settings: Res<ClientSettings>, last: Res<LastServerAddress>) {
+fn spawn_main_menu(
+    mut commands: Commands,
+    message: Res<MenuMessage>,
+    settings: Res<ClientSettings>,
+    last: Res<LastServerAddress>,
+    mut images: ResMut<Assets<Image>>,
+    mut icon: Local<Option<Handle<Image>>>,
+) {
+    // The initial menu is spawned before any startup system runs, so decode here.
+    if icon.is_none() {
+        match decode_icon() {
+            Ok(img) => *icon = Some(images.add(img)),
+            Err(e) => warn!("Could not decode the game icon: {e}"),
+        }
+    }
+    let icon = icon.clone();
     commands.spawn((Camera3d::default(), MenuCamera, DespawnOnExit(AppState::MainMenu)));
     commands
         .spawn((
@@ -88,6 +113,9 @@ fn spawn_main_menu(mut commands: Commands, message: Res<MenuMessage>, settings: 
         ))
         .with_children(|root| {
             root.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|col| {
+                if let Some(icon) = &icon {
+                    col.spawn((ImageNode::new(icon.clone()), Node { width: px(120), height: px(120), margin: UiRect::bottom(px(8)), ..default() }));
+                }
                 col.spawn(text("CORROSION", 84.0, theme::ACCENT));
                 col.spawn((
                     text("SURVIVE  ·  GATHER  ·  BUILD  ·  ENDURE", 16.0, theme::TEXT_DIM),
@@ -302,4 +330,14 @@ fn spawn_death_screen(mut commands: Commands, local: Res<LocalState>, structures
                 next.set(AppState::MainMenu);
             });
         });
+}
+
+#[cfg(test)]
+mod icon_tests {
+    #[test]
+    fn embedded_icon_decodes() {
+        let img = super::decode_icon().unwrap();
+        assert_eq!(img.texture_descriptor.size.width, 256);
+        assert_eq!(img.texture_descriptor.size.height, 256);
+    }
 }
