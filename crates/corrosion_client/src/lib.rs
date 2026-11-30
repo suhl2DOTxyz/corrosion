@@ -6,6 +6,7 @@
 //! * [`world`] / [`terrain`] / [`environment`] — world view, streaming and atmosphere.
 //! * [`player`] — local first-person controller.
 
+pub mod audio;
 pub mod autotest;
 pub mod building_tool;
 pub mod chat;
@@ -112,6 +113,7 @@ pub fn run() {
             chat::ChatPlugin,
             viewmodel::ViewModelPlugin,
             grass::GrassPlugin,
+            audio::AudioPlugin,
         ))
         .add_systems(OnEnter(AppState::InGame), spawn_local_player)
         .init_resource::<QuitAfterMenu>()

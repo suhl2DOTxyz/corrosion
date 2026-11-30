@@ -120,6 +120,19 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   (`cargo run -p corrosion_client --example icon_sheet -- icons.ppm` renders a review sheet).
 - Measured on an idle machine after these changes: 57 FPS avg (vsync-capped), Intel UHD, debug build.
 
+### Phase 7 — Audio ✅
+- `corrosion_client::audio::synth`: offline synthesiser (noise, oscillators, filters, envelopes,
+  seamless loops, WAV encoding). `audio::library`: 29 effects (with variants) and 5 ambient loops,
+  all generated at startup in ~0.1 s. No audio files; missing audio devices never break the game.
+- Spatial playback with per-sound audible ranges (rodio attenuates 1/d², compensated with
+  `SpatialScale`), random pitch variation, settings categories (master/effects/ambient/UI).
+- Triggers: footsteps by surface (grass, sand, snow, hard floors/rock, water), landing, swings,
+  chopping / mining / rustling by node class, pickups, hits, hurt, death, bow and pistol shots
+  (spatial, for every player), doors, building, crafting done, eating, UI clicks / open / close,
+  wolf howls and bear growls; ambient wind (altitude, exposure), birds (day, forests),
+  crickets (night), waves (near the coast), crackling fires (spatial loops).
+- `cargo run -p corrosion_client --example sound_preview -- out_dir` writes every sound as WAV.
+
 ### Multiplayer hosting ✅
 - "Friends can join" setting hosts the single-player world on UDP 28015 (LAN, port forwarding
   or playit.gg); admin commands are off while hosting. EOS planned behind a feature flag
@@ -164,7 +177,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 1. EOS transport behind the `eos` feature once the maintainer has downloaded the SDK and created
    a product (see `docs/EOS.md`).
-2. Phase 7: audio (procedural placeholder sounds), weather (rain, fog, wind), sky, grass.
+2. Realistic terrain textures (CC0 PBR texture splatting), then weather (rain, fog, wind) and sky.
 4. World content: roads, ruins, abandoned buildings; server browser (Cloudflare Workers list).
 5. Release build + performance pass on an idle machine.
 

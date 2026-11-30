@@ -41,6 +41,7 @@ impl Plugin for AutotestPlugin {
                 })
                 .add_systems(Update, start_game.run_if(in_state(AppState::MainMenu)))
                 .add_systems(Update, drive_ui.run_if(in_state(InGameMenu::Inventory)))
+                .add_systems(Update, count_sounds)
                 .add_systems(PreUpdate, drive.after(bevy::input::InputSystems).run_if(in_state(AppState::InGame)));
         }
     }
@@ -129,6 +130,12 @@ fn drive_ui(
     }
 }
 
+fn count_sounds(mut at: ResMut<Autotest>, mut sfx: MessageReader<crate::audio::PlaySfx>) {
+    for s in sfx.read() {
+        *at.sounds.entry(format!("{:?}", s.sfx)).or_default() += 1;
+    }
+}
+
 /// Returns the output directory when `--autotest` was passed on the command line.
 pub fn autotest_dir() -> Option<PathBuf> {
     let args: Vec<String> = std::env::args().collect();
@@ -150,6 +157,7 @@ struct Autotest {
     wood_before: u32,
     /// One-shot actions already performed in the current step.
     done: u32,
+    sounds: std::collections::HashMap<String, u32>,
     failures: Vec<String>,
 }
 
@@ -480,6 +488,17 @@ fn drive(
             if once(&mut at, 8, 7.0) {
                 send(&mut client, &ClientMessage::Deploy { aim: w(Vec3::new(3.0, 0.1, 0.3)), yaw: 0.0 });
             }
+            if once(&mut at, 9, 7.6)
+                && let Some(door) = structures.deployables.values().find(|d| d.kind.is_door())
+            {
+                // Walk up to the door (admin teleport) and open it.
+                send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", door.position.x + 1.6, door.position.z + 1.6)));
+            }
+            if once(&mut at, 10, 8.2)
+                && let Some(door) = structures.deployables.values().find(|d| d.kind.is_door())
+            {
+                send(&mut client, &ClientMessage::UseDeployable { id: door.id });
+            }
             if at.timer > 8.5 {
                 let pieces = structures.buildings.buildings.first().map_or(0, |b| b.pieces.len());
                 info!("AUTOTEST base has {pieces} pieces, {} deployables", structures.deployables.len());
@@ -610,6 +629,15 @@ fn drive(
                 sorted.sort_by(f32::total_cmp);
                 let p5 = sorted.get(sorted.len() / 20).copied().unwrap_or(0.0);
                 info!("AUTOTEST done in {:.1}s: avg {avg:.1} FPS, 5th percentile {p5:.1} FPS", at.total);
+                let mut sounds: Vec<_> = at.sounds.iter().map(|(k, v)| format!("{k}x{v}")).collect();
+                sounds.sort();
+                info!("AUTOTEST sounds triggered: {}", sounds.join(" "));
+                let steps = at.sounds.keys().any(|k| k.starts_with("Step"));
+                at.check(steps, "footstep sounds triggered by walking");
+                for expected in ["ChopWood", "UiOpen", "Build", "DoorOpen"] {
+                    let heard = at.sounds.contains_key(expected);
+                    at.check(heard, &format!("sound '{expected}' triggered by gameplay"));
+                }
                 if at.failures.is_empty() {
                     info!("AUTOTEST RESULT: all checks passed");
                     exit.write(AppExit::Success);
