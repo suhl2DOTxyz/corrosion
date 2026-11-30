@@ -51,6 +51,8 @@ pub struct LookTarget {
     pub node: Option<String>,
     /// Door or container under the crosshair.
     pub deployable: Option<corrosion_gameplay::deployables::DeployableId>,
+    /// Trader under the crosshair.
+    pub trader: Option<corrosion_network::NetId>,
 }
 
 /// Local swing animation and cooldown.
@@ -129,6 +131,8 @@ fn primary_action(
 }
 
 fn interact_and_drop(
+    mut partner: ResMut<crate::trade_ui::TradePartner>,
+    mut next_menu: ResMut<NextState<InGameMenu>>,
     keys: Res<ButtonInput<KeyCode>>,
     binds: Res<Keybinds>,
     local: Res<LocalState>,
@@ -143,9 +147,13 @@ fn interact_and_drop(
     if binds.just_pressed(Action::Interact, &keys)
         && let Some((origin, dir)) = camera_ray(&cam)
     {
-        match target.deployable {
-            Some(id) => send(&mut client, &ClientMessage::UseDeployable { id }),
-            None => send(&mut client, &ClientMessage::Interact { origin, dir }),
+        match (target.trader, target.deployable) {
+            (Some(trader), _) => {
+                partner.0 = Some(trader);
+                next_menu.set(InGameMenu::Trade);
+            }
+            (None, Some(id)) => send(&mut client, &ClientMessage::UseDeployable { id }),
+            (None, None) => send(&mut client, &ClientMessage::Interact { origin, dir }),
         }
     }
     if binds.just_pressed(Action::Drop, &keys)
@@ -165,6 +173,7 @@ fn update_look_target(
     binds: Res<Keybinds>,
     cam: Query<&GlobalTransform, With<PlayerCamera>>,
     items: Query<(&RemoteEntity, &DroppedItemView)>,
+    animals: Query<(&RemoteEntity, &crate::remote::AnimalView)>,
     structures: Res<crate::structures::ClientStructures>,
     tool: Res<crate::building_tool::BuildTool>,
     mode: Res<crate::building_tool::ToolMode>,
@@ -173,6 +182,7 @@ fn update_look_target(
     target.prompt = None;
     target.node = None;
     target.deployable = None;
+    target.trader = None;
     let (Some(world), Some(nodes)) = (world, nodes) else { return };
     let Some((origin, dir)) = camera_ray(&cam) else { return };
     let key = crate::keys::key_name(binds.key(Action::Interact));
@@ -209,6 +219,20 @@ fn update_look_target(
     }
     let hit = world.with_collision(&removed, Some(&structures.index), |col| col.raycast(origin, dir, range.max(3.5)));
     let hit_dist = hit.map_or(f32::MAX, |h| h.0.distance);
+    // Traders.
+    for (remote, view) in &animals {
+        if view.species != corrosion_gameplay::ai::Species::Trader {
+            continue;
+        }
+        let body = Shape::Cylinder { base: remote.position, radius: 0.45, height: 1.9 };
+        if let Some(h) = ray_shape(origin, dir, 3.5, &body)
+            && h.distance <= hit_dist + 0.05
+        {
+            target.prompt = Some(format!("[{key}] Trade"));
+            target.trader = Some(remote.id);
+            return;
+        }
+    }
     // Doors and containers.
     if let Some((h, corrosion_gameplay::structures::StructureHit::Deployable(id))) = structures.index.raycast(origin, dir, 3.0)
         && h.distance <= hit_dist + 0.05

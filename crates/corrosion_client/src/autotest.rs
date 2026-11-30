@@ -211,7 +211,15 @@ fn find_biome_targets(world: &GameWorld) -> Vec<(Biome, Vec3)> {
             let mut x = step;
             while x < size - step {
                 let r = 56.0;
-                if [(0.0, 0.0), (r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r)].iter().all(|(dx, dz)| g.biome_at(x + dx, z + dz) == biome) {
+                // Same biome all around, level ground (the base needs two flat foundations),
+                // and clear of ruins and roads.
+                let heights: Vec<f32> = [(-6.0, -6.0), (6.0, -6.0), (-6.0, 6.0), (6.0, 6.0), (0.0, 0.0)].iter().map(|(dx, dz)| g.ground_height(x + dx, z + dz)).collect();
+                let level = heights.iter().fold(f32::MIN, |a, b| a.max(*b)) - heights.iter().fold(f32::MAX, |a, b| a.min(*b)) < 0.8;
+                if level
+                    && !g.ruins().clear_ground(x, z)
+                    && g.ruins().sites.iter().all(|s| s.center.distance(Vec3::new(x, s.center.y, z)) > 40.0)
+                    && [(0.0, 0.0), (r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r)].iter().all(|(dx, dz)| g.biome_at(x + dx, z + dz) == biome)
+                {
                     out.push((biome, Vec3::new(x, g.ground_height(x, z), z)));
                     break 'search;
                 }
@@ -258,11 +266,16 @@ fn drive(
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     world: Option<Res<GameWorld>>,
     streamer: Option<Res<TerrainStreamer>>,
-    (diagnostics, weather): (Res<DiagnosticsStore>, Res<crate::weather::WeatherState>),
+    (diagnostics, weather, mut partner, mut next_menu): (
+        Res<DiagnosticsStore>,
+        Res<crate::weather::WeatherState>,
+        ResMut<crate::trade_ui::TradePartner>,
+        ResMut<NextState<InGameMenu>>,
+    ),
     local: Res<LocalState>,
     data: Res<Data>,
     structures: Res<crate::structures::ClientStructures>,
-    remote_animals: Query<&crate::remote::AnimalView>,
+    remote_animals: Query<(&crate::remote::RemoteEntity, &crate::remote::AnimalView)>,
     menu: Res<State<InGameMenu>>,
     client: Option<ResMut<RenetClient>>,
     mut player: Query<(&mut Motor, &mut Look), With<LocalPlayer>>,
@@ -691,12 +704,40 @@ fn drive(
                         .filter(|d| d.kind == DeployableKind::LootCrate && d.position.distance(center) < 25.0)
                         .count();
                     at.check(crates > 0, "loot crates stand in the ruin");
-                    let guards = remote_animals.iter().filter(|a| a.species == corrosion_gameplay::ai::Species::Scavenger).count();
+                    let guards = remote_animals.iter().filter(|a| a.1.species == corrosion_gameplay::ai::Species::Scavenger).count();
                     at.check(guards > 0, "scavengers guard the ruin");
                     chat(&mut client, "/weather auto");
                 }
             }
-            if at.timer > 42.5 {
+            // Visit a village trader and open the trade screen.
+            let post = world.generator.ruins().sites.iter().find_map(|r| r.trader);
+            if let Some(post) = post {
+                if once(&mut at, 11, 42.6) {
+                    // Leave the scavengers behind and patch up.
+                    send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", post.x + 1.5, post.z + 1.5)));
+                    send(&mut client, &ClientMessage::Chat("/heal".into()));
+                }
+                if at.timer > 43.5 {
+                    let to = post + Vec3::Y * 1.4 - (pos + Vec3::Y * 1.65);
+                    look.yaw = (-to.x).atan2(-to.z);
+                    look.pitch = (to.y / Vec2::new(to.x, to.z).length().max(0.1)).atan();
+                }
+                if once(&mut at, 12, 47.0) {
+                    let trader = remote_animals.iter().find(|a| a.1.species == corrosion_gameplay::ai::Species::Trader).map(|a| a.0.id);
+                    at.check(trader.is_some(), "a trader stands at the village");
+                    partner.0 = trader;
+                    next_menu.set(InGameMenu::Trade);
+                }
+                if once(&mut at, 13, 48.5) {
+                    at.check(*menu.get() == InGameMenu::Trade, "trade screen opens");
+                    shot(&mut at, "trader");
+                }
+                if once(&mut at, 14, 49.2) {
+                    // Close after the screenshot has been captured.
+                    next_menu.set(InGameMenu::None);
+                }
+            }
+            if at.timer > 49.5 {
                 next_step(&mut at);
             }
         }

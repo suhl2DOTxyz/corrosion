@@ -10,8 +10,8 @@
 /// Version of the world generator. Bump whenever generation changes where
 /// natural objects end up (their ids are stored in saves).
 /// 1: original; 2: ruins and roads clear objects from their ground;
-/// 3: tundra and autumn woodland biomes, mushrooms.
-pub const WORLDGEN_VERSION: u32 = 3;
+/// 3: tundra and autumn woodland biomes, mushrooms; 4: every fourth ruin is a village.
+pub const WORLDGEN_VERSION: u32 = 4;
 
 pub mod biome;
 pub mod collision;

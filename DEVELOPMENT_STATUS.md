@@ -253,6 +253,18 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - `WORLDGEN_VERSION` 3 (older saves reset resource nodes, keep players and buildings).
 - Autotest visits both new biomes (9-biome tour).
 
+### Phase 8 — Village traders ✅
+- Every fourth ruin is a village trading post (`WORLDGEN_VERSION` 4) with one invulnerable,
+  neutral trader (`Species::Trader`) and no scavengers. Look at a trader and press E to
+  trade: 12 buy offers (bandages, food, ammo, gunpowder, metal, research table, crossbow,
+  armour) and 4 sell offers (cloth, leather, metal, fat) for scrap (`gameplay::trade`;
+  a test ensures no offer pair can be traded for profit). Protocol v6.
+- Server validates distance (5 m), payment and inventory room; integration test buys
+  bandages, checks the trader cannot be hurt and that distant customers are refused.
+- Autotest walks up to a trader and opens the trade screen. It now picks a level base site
+  clear of ruins and roads (the biome changes had moved it onto a slope, making the base
+  step flaky) and heals after the scavenger ruin. Client logs server notices.
+
 ### Epic Online Services join codes ✅ (verified live)
 - `crates/corrosion_eos`: SDK loaded at runtime (libloading; nothing proprietary linked),
   hand-written FFI with layouts verified against the real headers, one service thread doing

@@ -33,6 +33,7 @@ headless dedicated server.
 - Wildlife: deer, rabbits, wolves and bears with AI; hunt and butcher them for food and leather
 - Ruins (abandoned outposts, rusted warehouses, ruined villages) linked by dirt roads, with
   loot crates that restock, guarded by hostile scavengers who drop their gear
+- Village trading posts with traders who buy and sell for scrap
 - Research: study found items at a research table with scrap to learn advanced recipes
   (crossbow, pipe shotgun, scrap pistol, armour, metal doors)
 - First-person controller: walk, sprint, crouch, jump, swim, slopes, steps

@@ -331,6 +331,9 @@ pub fn handle_combat(
             }
             Hit::Animal(e) => {
                 if let Ok((_, mut a)) = animals.get_mut(e) {
+                    if a.species.def().invulnerable {
+                        continue;
+                    }
                     a.health -= fx.damage;
                     a.last_attacked = Some(fx.from);
                     confirm = Some(a.health <= 0.0);

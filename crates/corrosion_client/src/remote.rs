@@ -132,6 +132,20 @@ fn animal_parts(species: Species) -> (MeshBuilder, MeshBuilder, [Vec3; 4]) {
             cuboid(&mut leg, Vec3::new(-0.045, -0.48, -0.045), Vec3::new(0.045, 0.0, 0.045), [0.4, 0.39, 0.37]);
             (body, leg, [Vec3::new(-0.1, 0.5, -0.33), Vec3::new(0.1, 0.5, -0.33), Vec3::new(-0.1, 0.5, 0.33), Vec3::new(0.1, 0.5, 0.33)])
         }
+        Species::Trader => {
+            // A trader in a green coat and wide hat, with an overloaded pack.
+            body.surface = Surface::Cloth;
+            cuboid(&mut body, Vec3::new(-0.24, 0.88, -0.14), Vec3::new(0.24, 1.52, 0.14), [0.24, 0.32, 0.22]);
+            cuboid(&mut body, Vec3::new(-0.26, 0.95, 0.14), Vec3::new(0.26, 1.6, 0.42), [0.42, 0.33, 0.22]);
+            body.surface = Surface::Plain;
+            body.blob(Vec3::new(0.0, 1.68, 0.0), Vec3::new(0.14, 0.16, 0.15), true, 0.05, [0.55, 0.42, 0.33], &mut rng, |_, _| None);
+            body.surface = Surface::Hide;
+            body.cylinder(Vec3::new(0.0, 1.78, 0.0), Vec3::new(0.0, 1.8, 0.0), 0.3, 0.3, 10, [0.3, 0.22, 0.15], &mut rng, true);
+            body.cylinder(Vec3::new(0.0, 1.8, 0.0), Vec3::new(0.0, 1.95, 0.0), 0.16, 0.14, 8, [0.3, 0.22, 0.15], &mut rng, true);
+            leg.surface = Surface::Cloth;
+            cuboid(&mut leg, Vec3::new(-0.08, -0.82, -0.08), Vec3::new(0.08, 0.0, 0.08), [0.26, 0.24, 0.2]);
+            (body, leg, [Vec3::new(-0.31, 1.45, 0.0), Vec3::new(0.31, 1.45, 0.0), Vec3::new(-0.11, 0.88, 0.0), Vec3::new(0.11, 0.88, 0.0)])
+        }
         Species::Scavenger => {
             // Hooded scavenger in patched burlap with a backpack; limbs are the "legs".
             let coat = [0.25, 0.25, 0.21];

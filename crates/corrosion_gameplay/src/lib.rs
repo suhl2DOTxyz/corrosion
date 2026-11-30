@@ -13,4 +13,5 @@ pub mod loot;
 pub mod movement;
 pub mod structures;
 pub mod survival;
+pub mod trade;
 pub mod weather;

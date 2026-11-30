@@ -50,7 +50,7 @@ fn target_population(species: Species, size: f32) -> usize {
         Species::Wolf => 16.0,
         Species::Bear => 6.0,
         // Placed at ruins by `ruin_sites`, never by biome.
-        Species::Scavenger => 0.0,
+        Species::Scavenger | Species::Trader => 0.0,
     };
     (base * (size / 2048.0).powi(2)).round() as usize
 }

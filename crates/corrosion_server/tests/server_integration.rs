@@ -122,6 +122,7 @@ impl TestClient {
                         ServerMessage::EntityDespawned(id) => {
                             self.animals.remove(&id.0);
                             self.corpses.remove(&id.0);
+                            self.entity_kinds.remove(&id.0);
                         }
                         ServerMessage::Damaged { amount, .. } => self.damage_taken += amount,
                         ServerMessage::HitConfirm { killed } => {
@@ -734,6 +735,58 @@ fn four_kilometre_world_is_playable() {
     let guards = c.entity_kinds.values().filter(|k| matches!(k, EntityKind::Animal { species: corrosion_gameplay::ai::Species::Scavenger })).count();
     assert!(guards >= 1, "guards of the far ruin are replicated");
     eprintln!("4 km world: {} ruins, {spots} crates, joined and crossed in {:.1}s", ruins.sites.len(), started.elapsed().as_secs_f32());
+    drop(server);
+    let _ = std::fs::remove_dir_all(save);
+}
+
+/// Village traders sell for scrap, refuse distant customers and cannot be hurt.
+#[test]
+fn village_traders_trade_for_scrap() {
+    let reg = ItemRegistry::builtin();
+    let save = temp_save("trade");
+    let mut cfg = config(save.clone());
+    cfg.allow_cheats = true;
+    let server = EmbeddedServer::start(cfg).expect("server starts");
+    let wg = WorldGen::new(WorldSettings { seed: 1337, size: 2048.0 });
+    let village = wg.ruins().sites.iter().find(|r| r.trader.is_some()).expect("a village").clone();
+    let post = village.trader.unwrap();
+    let mut c = TestClient::connect(server.addr, "Customer", [0x7A; 16]);
+    c.wait_for_welcome();
+    c.send(&ClientMessage::Chat(format!("/tp {} {}", post.x + 1.5, post.z)));
+    c.send(&ClientMessage::Chat("/give scrap 50".into()));
+    c.pump(Duration::from_secs(3));
+    // The trader of this village: the one nearest its post.
+    let trader = c
+        .animals
+        .iter()
+        .filter(|(_, (s, _))| *s == corrosion_gameplay::ai::Species::Trader)
+        .min_by(|a, b| a.1.1.distance(post).total_cmp(&b.1.1.distance(post)))
+        .map(|(id, _)| NetId(*id))
+        .expect("the trader is replicated");
+    // Stand right next to where the trader is now (they potter about their post).
+    let at = c.animals.get(&trader.0).map(|a| a.1).unwrap_or(post);
+    c.send(&ClientMessage::Chat(format!("/tp {} {}", at.x + 1.2, at.z)));
+    c.pump(Duration::from_secs(1));
+    let offer = corrosion_gameplay::trade::OFFERS.iter().position(|o| o.get.0 == "bandage").unwrap() as u8;
+    c.send(&ClientMessage::Trade { trader, offer });
+    c.pump(Duration::from_millis(500));
+    assert_eq!(c.count(&reg, "bandage"), 3, "bought bandages; notices {:?}", c.notices);
+    assert_eq!(c.count(&reg, "scrap"), 40);
+    // Hitting the trader does nothing.
+    let eye = c.position + Vec3::Y * 1.65;
+    let to = (post + Vec3::Y * 1.2 - eye).normalize();
+    for _ in 0..3 {
+        c.send(&ClientMessage::Primary { origin: eye, dir: to });
+        c.pump(Duration::from_millis(400));
+    }
+    assert!(c.entity_kinds.contains_key(&trader.0), "the trader is still there");
+    // Too far away: refused.
+    c.send(&ClientMessage::Chat(format!("/tp {} {}", post.x + 40.0, post.z + 40.0)));
+    c.pump(Duration::from_secs(1));
+    c.send(&ClientMessage::Trade { trader, offer });
+    c.pump(Duration::from_millis(500));
+    assert_eq!(c.count(&reg, "bandage"), 3);
+    assert!(c.notices.iter().any(|n| n.contains("Walk up to a trader")));
     drop(server);
     let _ = std::fs::remove_dir_all(save);
 }

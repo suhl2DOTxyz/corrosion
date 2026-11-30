@@ -129,7 +129,10 @@ fn apply_messages(
             ServerMessage::NodeHit { health_fraction, .. } => {
                 local.last_hit = Some((*health_fraction, time.elapsed_secs_f64()));
             }
-            ServerMessage::Notice(text) => local.push_feed(text.clone(), false),
+            ServerMessage::Notice(text) => {
+                info!("Server notice: {text}");
+                local.push_feed(text.clone(), false);
+            }
             ServerMessage::Chat { from, text } => {
                 let line = if from.is_empty() { text.clone() } else { format!("{from}: {text}") };
                 local.push_feed(line, true);

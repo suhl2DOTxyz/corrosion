@@ -17,6 +17,8 @@ pub enum Species {
     Bear,
     /// Hostile human guarding a ruin (never spawns naturally).
     Scavenger,
+    /// Friendly trader at a village trading post (never spawns naturally).
+    Trader,
 }
 
 /// How an animal reacts to players.
@@ -28,6 +30,8 @@ pub enum Temperament {
     Defensive,
     /// Hunts players on sight.
     Hostile,
+    /// Ignores players entirely (traders).
+    Neutral,
 }
 
 /// Static data about a species.
@@ -55,10 +59,12 @@ pub struct SpeciesDef {
     pub roam: (f32, f32),
     /// Leaves a loot bag instead of a harvestable corpse.
     pub drops_loot: bool,
+    /// Cannot be harmed.
+    pub invulnerable: bool,
 }
 
 impl Species {
-    pub const ALL: [Species; 5] = [Species::Deer, Species::Rabbit, Species::Wolf, Species::Bear, Species::Scavenger];
+    pub const ALL: [Species; 6] = [Species::Deer, Species::Rabbit, Species::Wolf, Species::Bear, Species::Scavenger, Species::Trader];
 
     pub fn def(self) -> SpeciesDef {
         match self {
@@ -79,6 +85,7 @@ impl Species {
                 leash: 120.0,
                 roam: (6.0, 28.0),
                 drops_loot: false,
+                invulnerable: false,
             },
             Species::Rabbit => SpeciesDef {
                 name: "Rabbit",
@@ -97,6 +104,7 @@ impl Species {
                 leash: 120.0,
                 roam: (6.0, 28.0),
                 drops_loot: false,
+                invulnerable: false,
             },
             Species::Wolf => SpeciesDef {
                 name: "Wolf",
@@ -115,6 +123,7 @@ impl Species {
                 leash: 120.0,
                 roam: (6.0, 28.0),
                 drops_loot: false,
+                invulnerable: false,
             },
             Species::Bear => SpeciesDef {
                 name: "Bear",
@@ -133,6 +142,7 @@ impl Species {
                 leash: 120.0,
                 roam: (6.0, 28.0),
                 drops_loot: false,
+                invulnerable: false,
             },
             Species::Scavenger => SpeciesDef {
                 name: "Scavenger",
@@ -151,6 +161,26 @@ impl Species {
                 leash: 45.0,
                 roam: (1.5, 9.0),
                 drops_loot: true,
+                invulnerable: false,
+            },
+            Species::Trader => SpeciesDef {
+                name: "Trader",
+                temperament: Temperament::Neutral,
+                health: 1000.0,
+                walk_speed: 1.0,
+                run_speed: 1.0,
+                detect_radius: 0.0,
+                attack_damage: 0.0,
+                attack_range: 0.0,
+                attack_cooldown: 1.0,
+                radius: 0.35,
+                height: 1.8,
+                harvest: &[],
+                corpse_health: 1.0,
+                leash: 10.0,
+                roam: (0.3, 1.5),
+                drops_loot: false,
+                invulnerable: true,
             },
         }
     }
@@ -240,6 +270,7 @@ impl Brain {
         });
         if let Some(from) = perception.attacked_from {
             match def.temperament {
+                Temperament::Neutral => {}
                 Temperament::Passive => self.state = AiState::Flee { from, until: now + 8.0 },
                 _ => {
                     self.angry = true;
@@ -393,8 +424,8 @@ mod tests {
     #[test]
     fn every_wild_species_lives_somewhere() {
         for s in Species::ALL {
-            if s.def().drops_loot {
-                // Scavengers are placed at ruins, never spawned by biome.
+            if s.def().drops_loot || s.def().invulnerable {
+                // Scavengers and traders are placed at ruins, never spawned by biome.
                 assert!(Biome::ALL.iter().all(|b| s.biome_weight(*b) == 0.0));
                 continue;
             }

@@ -15,6 +15,7 @@ pub mod query;
 pub mod ruin_sites;
 pub mod state;
 pub mod structures;
+pub mod trade;
 pub mod world;
 
 use std::net::{SocketAddr, UdpSocket};
@@ -62,6 +63,7 @@ impl Plugin for ServerPlugin {
             )
             .add_systems(PostUpdate, (players::sync_players, world::replicate).chain().before(RenetSend))
             .add_systems(Update, query::answer_queries)
+            .add_systems(Update, trade::handle_trades.after(players::handle_actions))
             .init_resource::<ruin_sites::RuinSites>()
             .add_systems(Update, ruin_sites::manage_ruins.after(animals::tick_animals));
     }

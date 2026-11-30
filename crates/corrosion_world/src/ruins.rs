@@ -78,6 +78,8 @@ pub struct Ruin {
     pub crates: Vec<(Vec3, f32)>,
     /// Where scavengers stand guard.
     pub guards: Vec<Vec3>,
+    /// Villages are trading posts: a trader stands here and nobody guards it.
+    pub trader: Option<Vec3>,
 }
 
 impl Ruin {
@@ -110,6 +112,7 @@ struct Builder<'a> {
     pieces: Vec<RuinPiece>,
     crates: Vec<(Vec3, f32)>,
     guards: Vec<Vec3>,
+    trader: Option<Vec3>,
 }
 
 /// Walls reach this far into the ground so they never float on slopes.
@@ -194,10 +197,14 @@ impl Ruins {
             if sites.len() >= wanted {
                 break;
             }
-            let kind = match rng.next_f32() {
-                r if r < 0.5 => RuinKind::Outpost,
-                r if r < 0.8 => RuinKind::Warehouse,
-                _ => RuinKind::Village,
+            // Every fourth site is a village (trading post), so every map has traders.
+            let roll = rng.next_f32();
+            let kind = if sites.len() % 4 == 1 {
+                RuinKind::Village
+            } else if roll < 0.6 {
+                RuinKind::Outpost
+            } else {
+                RuinKind::Warehouse
             };
             let radius = kind.radius();
             let x = rng.range(size * 0.1, size * 0.9);
@@ -226,7 +233,7 @@ impl Ruins {
             let center = Vec3::new(x, wg.ground_height(x, z), z);
             let turns = rng.below(4) as u8;
             let mut site_rng = Pcg32::new(splitmix64(wg.seed() ^ ((sites.len() as u64 + 1) << 20)));
-            let mut b = Builder { center, turns, rng: &mut site_rng, pieces: Vec::new(), crates: Vec::new(), guards: Vec::new() };
+            let mut b = Builder { center, turns, rng: &mut site_rng, pieces: Vec::new(), crates: Vec::new(), guards: Vec::new(), trader: None };
             match kind {
                 RuinKind::Outpost => {
                     b.room(-3.5, -3.5, 7.0, 7.0, 3.0, RuinMaterial::Concrete, true);
@@ -260,13 +267,12 @@ impl Ruins {
                     b.wall((-16.0, 14.0), 30.0, true, 1.1, 0.4, RuinMaterial::Brick, Some((13.0, 17.0)));
                     b.wall((15.0, -15.0), 26.0, false, 1.1, 0.4, RuinMaterial::Brick, None);
                     b.crate_at(1.0, 0.0, 0.0);
-                    for (gx, gz) in [(0.0, -2.0), (-6.0, 2.0), (8.0, 4.0), (2.0, 12.0)] {
-                        b.guard_at(gx, gz);
-                    }
+                    // A trading post: one trader, no guards.
+                    b.trader = Some(b.world(-2.0, 0.0, 3.0));
                 }
             }
-            let Builder { pieces, crates, guards, .. } = b;
-            sites.push(Ruin { index: sites.len() as u32, kind, center, turns, pieces, crates, guards });
+            let Builder { pieces, crates, guards, trader, .. } = b;
+            sites.push(Ruin { index: sites.len() as u32, kind, center, turns, pieces, crates, guards, trader });
         }
         let centers: Vec<Vec3> = sites.iter().map(|s| s.center).collect();
         let roads = crate::roads::Roads::generate(wg, &centers);
@@ -328,6 +334,7 @@ mod tests {
         let a = Ruins::generate(&wg);
         let b = Ruins::generate(&wg);
         assert!(a.sites.len() >= 6, "only {} ruins", a.sites.len());
+        assert!(a.sites.iter().any(|s| s.kind == RuinKind::Village), "every map has a trading post");
         assert_eq!(a.sites.len(), b.sites.len());
         for (x, y) in a.sites.iter().zip(&b.sites) {
             assert_eq!(x.center, y.center);
@@ -335,7 +342,13 @@ mod tests {
         }
         for (i, s) in a.sites.iter().enumerate() {
             assert!(s.center.y > WATER_LEVEL + 1.0);
-            assert!(!s.pieces.is_empty() && !s.crates.is_empty() && !s.guards.is_empty());
+            assert!(!s.pieces.is_empty() && !s.crates.is_empty());
+            // Villages are trading posts; everything else is guarded.
+            if s.kind == RuinKind::Village {
+                assert!(s.trader.is_some() && s.guards.is_empty());
+            } else {
+                assert!(s.trader.is_none() && !s.guards.is_empty());
+            }
             for t in &a.sites[i + 1..] {
                 assert!(s.center.distance(t.center) > 250.0);
             }

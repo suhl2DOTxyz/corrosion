@@ -20,6 +20,12 @@ pub const CRATE_RESPAWN: f64 = 600.0;
 /// Seconds before a killed guard is replaced.
 pub const GUARD_RESPAWN: f64 = 300.0;
 
+/// A trader at a village trading post.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TraderPost {
+    pub ruin: u32,
+}
+
 /// A scavenger posted at a ruin.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Guard {
@@ -43,6 +49,7 @@ pub fn manage_ruins(
     mut server: ResMut<RenetServer>,
     mut sites: ResMut<RuinSites>,
     guards: Query<&Guard, With<Animal>>,
+    traders: Query<&TraderPost, With<Animal>>,
 ) {
     let now = state.clock;
     if now < sites.next_check {
@@ -104,6 +111,33 @@ pub fn manage_ruins(
                 }
             }
         }
+    }
+
+    // Traders never leave their post (they cannot be hurt); spawn any missing one.
+    let present: std::collections::HashSet<u32> = traders.iter().map(|t| t.ruin).collect();
+    for ruin in &ruins.sites {
+        let Some(post) = ruin.trader else { continue };
+        if present.contains(&ruin.index) {
+            continue;
+        }
+        let pos = Vec3::new(post.x, generator.ground_height(post.x, post.z).max(post.y), post.z);
+        let net_id = state.alloc_net_id();
+        commands.spawn((
+            Animal {
+                net_id,
+                species: Species::Trader,
+                brain: Brain::new(Species::Trader, pos, net_id.0 as u64),
+                health: Species::Trader.def().health,
+                position: pos,
+                yaw: 0.0,
+                intent: Intent { heading: Vec3::ZERO, speed: 0.0, attack: false },
+                next_think: now + 1.0,
+                attack_ready: 0.0,
+                attacking_until: 0.0,
+                last_attacked: None,
+            },
+            TraderPost { ruin: ruin.index },
+        ));
     }
 
     // Guards.

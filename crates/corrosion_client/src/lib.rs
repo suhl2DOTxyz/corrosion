@@ -35,6 +35,7 @@ pub mod slots;
 pub mod structure_models;
 pub mod structures;
 pub mod terrain;
+pub mod trade_ui;
 pub mod ui;
 pub mod viewmodel;
 pub mod water;
@@ -73,6 +74,8 @@ pub enum InGameMenu {
     Hammer,
     /// Typing a chat message.
     Chat,
+    /// Trading with a village trader.
+    Trade,
 }
 
 /// Builds and runs the game client.
@@ -124,7 +127,7 @@ pub fn run() {
             grass::GrassPlugin,
             audio::AudioPlugin,
         ))
-        .add_plugins((weather::WeatherPlugin, sky::SkyPlugin, water::WaterPlugin, browser::BrowserPlugin, ruins_view::RuinsViewPlugin))
+        .add_plugins((weather::WeatherPlugin, sky::SkyPlugin, water::WaterPlugin, browser::BrowserPlugin, ruins_view::RuinsViewPlugin, trade_ui::TradeUiPlugin))
         .add_systems(OnEnter(AppState::InGame), spawn_local_player)
         .init_resource::<QuitAfterMenu>()
         .add_systems(OnEnter(AppState::MainMenu), (end_session, quit_if_requested).chain().after(net::NetPlugin::end_connection_set()))
