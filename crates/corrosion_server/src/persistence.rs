@@ -63,6 +63,13 @@ pub struct SaveData {
     pub deployables: Vec<Deployable>,
     #[serde(default)]
     pub next_deployable: u32,
+    /// World generator that produced the object ids in `nodes` (saves without it are 1).
+    #[serde(default = "worldgen_v1")]
+    pub worldgen: u32,
+}
+
+fn worldgen_v1() -> u32 {
+    1
 }
 
 #[derive(Debug)]
@@ -217,6 +224,7 @@ mod tests {
             buildings: Buildings::default(),
             deployables: Vec::new(),
             next_deployable: 0,
+            worldgen: corrosion_world::WORLDGEN_VERSION,
         }
     }
 

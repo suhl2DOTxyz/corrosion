@@ -185,6 +185,7 @@ pub fn build_save(state: &ServerState, players: &Query<(&ServerPlayer, &Body, &P
         buildings: state.buildings.clone(),
         deployables: state.deployables.values().cloned().collect(),
         next_deployable: state.next_deployable,
+        worldgen: corrosion_world::WORLDGEN_VERSION,
     }
 }
 

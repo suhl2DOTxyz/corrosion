@@ -87,7 +87,17 @@ pub fn load_state(config: ServerConfig) -> Result<ServerState, String> {
             state.clock = save.world_time;
             state.last_save = save.world_time;
             state.time_of_day = save.time_of_day;
-            state.nodes = save.nodes;
+            if save.worldgen == corrosion_world::WORLDGEN_VERSION {
+                state.nodes = save.nodes;
+            } else {
+                // Object ids from an older generator may now name different trees and
+                // rocks; forget their depletion instead of removing the wrong ones.
+                warn!(
+                    "World saved with world generator v{} (now v{}): natural resources are reset; buildings and players are kept",
+                    save.worldgen,
+                    corrosion_world::WORLDGEN_VERSION
+                );
+            }
             state.offline_players = save.players;
             state.buildings = save.buildings;
             for b in &mut state.buildings.buildings {
@@ -236,5 +246,52 @@ impl EmbeddedServer {
 impl Drop for EmbeddedServer {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod worldgen_tests {
+    use super::*;
+    use corrosion_world::objects::ObjectId;
+
+    #[test]
+    fn saves_from_an_older_world_generator_forget_depleted_nodes() {
+        let dir = std::env::temp_dir().join(format!("corrosion-worldgen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let config = ServerConfig { save_dir: dir.clone(), autosave_secs: 0, ..Default::default() };
+        let mut state = load_state(config.clone()).unwrap();
+        let id = ObjectId::new(corrosion_shared::ChunkCoord::new(5, 5), 3);
+        state.nodes.depleted.insert(id, 1e9);
+        state.time_of_day = 7.0;
+        let mut save = persistence::SaveData {
+            version: persistence::SAVE_VERSION,
+            world: state.world_settings(),
+            world_time: 5.0,
+            time_of_day: state.time_of_day,
+            nodes: state.nodes.clone(),
+            players: Default::default(),
+            buildings: Default::default(),
+            deployables: Vec::new(),
+            next_deployable: 0,
+            worldgen: corrosion_world::WORLDGEN_VERSION,
+        };
+        assert_eq!(save.worldgen, corrosion_world::WORLDGEN_VERSION);
+        persistence::write_save(&dir, &save).unwrap();
+        // Same generator: depletion survives.
+        assert!(load_state(config.clone()).unwrap().nodes.depleted.contains_key(&id));
+        // Older generator: depletion is dropped, the rest is kept.
+        save.worldgen = 1;
+        persistence::write_save(&dir, &save).unwrap();
+        let loaded = load_state(config).unwrap();
+        assert!(loaded.nodes.depleted.is_empty());
+        assert_eq!(loaded.time_of_day, 7.0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn saves_without_a_worldgen_field_are_version_one() {
+        let v1 = "(version: 2, world: (seed: 9, size: 2048.0), world_time: 10.0, time_of_day: 12.0, nodes: (damaged: {}, depleted: {}), players: {})";
+        let data: persistence::SaveData = ron::from_str(v1).unwrap();
+        assert_eq!(data.worldgen, 1);
     }
 }
