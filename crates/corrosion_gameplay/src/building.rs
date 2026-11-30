@@ -835,7 +835,7 @@ mod tests {
         // A floor above four half walls has nothing to rest on.
         assert_eq!(place(&mut b, PieceKind::Floor, o + Vec3::new(0.0, 3.0, 0.0)).err(), Some(PlaceError::NoSupport));
         // A full wall cannot stand on a half wall either.
-        assert_eq!(place(&mut b, PieceKind::Wall, o + Vec3::new(1.4, 4.0, 0.0)).err().is_some(), true);
+        assert!(place(&mut b, PieceKind::Wall, o + Vec3::new(1.4, 4.0, 0.0)).is_err());
     }
 
     #[test]
