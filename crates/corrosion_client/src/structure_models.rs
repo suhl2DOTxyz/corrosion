@@ -237,6 +237,19 @@ pub fn piece_mesh(kind: PieceKind, tier: Tier) -> MeshBuilder {
             }
         }
         PieceKind::Pillar => panel(&mut m, Vec3::new(-0.2, 0.0, -0.2), Vec3::new(0.2, STOREY, 0.2), tier, &mut rng, true),
+        PieceKind::HalfWall => {
+            panel(&mut m, Vec3::new(-h, 0.0, -t), Vec3::new(h, corrosion_gameplay::building::HALF_WALL_HEIGHT - 0.1, t), tier, &mut rng, false);
+            // A cap rail along the top.
+            m.with_surface(tier_surface(tier), |m| {
+                let c = match tier {
+                    Tier::Twig => TWIG,
+                    Tier::Wood => WOOD,
+                    Tier::Stone => STONE,
+                    Tier::Metal => METAL,
+                };
+                cuboid(m, Vec3::new(-h, corrosion_gameplay::building::HALF_WALL_HEIGHT - 0.1, -t - 0.03), Vec3::new(h, corrosion_gameplay::building::HALF_WALL_HEIGHT, t + 0.03), shade(c, 0.85));
+            });
+        }
     }
     m
 }

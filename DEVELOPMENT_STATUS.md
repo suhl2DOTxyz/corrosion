@@ -232,6 +232,8 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - New items/recipes are appended (ids are saved with players); protocol v5.
 - Tests: research unit test (cost, consumption, refusals), research preview text, loot item
   ids, shotgun integration test (≥ 3 pellets hit at 3 m).
+- Half wall building piece (1.2 m, half cost, cap rail): fences and railings; bears no load, so
+  floors and walls cannot rest on it (tested).
 
 ### Epic Online Services join codes ✅ (verified live)
 - `crates/corrosion_eos`: SDK loaded at runtime (libloading; nothing proprietary linked),

@@ -28,6 +28,9 @@ pub const MIN_STABILITY: f32 = 5.0;
 /// New foundations cannot be placed this close to someone else's building.
 pub const BUILDING_BLOCK_RADIUS: f32 = 18.0;
 
+/// Height of a half wall in metres.
+pub const HALF_WALL_HEIGHT: f32 = 1.2;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PieceKind {
     Foundation,
@@ -38,10 +41,12 @@ pub enum PieceKind {
     Roof,
     Stairs,
     Pillar,
+    /// Waist-high wall (railings, fences); supports nothing above it.
+    HalfWall,
 }
 
 impl PieceKind {
-    pub const ALL: [PieceKind; 8] = [
+    pub const ALL: [PieceKind; 9] = [
         PieceKind::Foundation,
         PieceKind::Wall,
         PieceKind::Doorway,
@@ -50,6 +55,7 @@ impl PieceKind {
         PieceKind::Roof,
         PieceKind::Stairs,
         PieceKind::Pillar,
+        PieceKind::HalfWall,
     ];
 
     pub fn label(self) -> &'static str {
@@ -62,13 +68,14 @@ impl PieceKind {
             PieceKind::Roof => "Roof",
             PieceKind::Stairs => "Stairs",
             PieceKind::Pillar => "Pillar",
+            PieceKind::HalfWall => "Half Wall",
         }
     }
 
     /// Relative material cost (multiplies the tier cost).
     pub fn cost_factor(self) -> f32 {
         match self {
-            PieceKind::Floor | PieceKind::Pillar => 0.5,
+            PieceKind::Floor | PieceKind::Pillar | PieceKind::HalfWall => 0.5,
             PieceKind::Foundation | PieceKind::Roof | PieceKind::Stairs => 1.0,
             PieceKind::Wall | PieceKind::Doorway | PieceKind::Window => 1.0,
         }
@@ -78,7 +85,7 @@ impl PieceKind {
         match self {
             PieceKind::Foundation | PieceKind::Floor | PieceKind::Roof => SlotType::CellFloor,
             PieceKind::Stairs => SlotType::CellVolume,
-            PieceKind::Wall | PieceKind::Doorway | PieceKind::Window => SlotType::Edge,
+            PieceKind::Wall | PieceKind::Doorway | PieceKind::Window | PieceKind::HalfWall => SlotType::Edge,
             PieceKind::Pillar => SlotType::Corner,
         }
     }
@@ -294,6 +301,13 @@ impl Building {
         let n = self.pieces.len();
         let mut stab: Vec<f32> = self.pieces.iter().map(|p| if p.kind == PieceKind::Foundation { 100.0 } else { 0.0 }).collect();
         let get = |stab: &Vec<f32>, k: SlotKey| index.get(&k).map_or(0.0, |&i| stab[i]);
+        // Stability an edge piece passes upwards (half walls bear no load).
+        let bearing = |stab: &Vec<f32>, i: i32, j: i32, axis: Axis, level: i32| {
+            index
+                .get(&SlotKey(SlotType::Edge, Slot::Edge { i, j, axis, level }))
+                .filter(|&&k| self.pieces[k].kind != PieceKind::HalfWall)
+                .map_or(0.0, |&k| stab[k])
+        };
         // Max-propagation until stable (support graphs are small and acyclic in practice).
         for _ in 0..64 {
             let mut changed = false;
@@ -301,9 +315,9 @@ impl Building {
                 let p = &self.pieces[idx];
                 let s = match (p.kind, p.slot) {
                     (PieceKind::Foundation, _) => 100.0,
-                    (PieceKind::Wall | PieceKind::Doorway | PieceKind::Window, Slot::Edge { i, j, axis, level }) => {
+                    (PieceKind::Wall | PieceKind::Doorway | PieceKind::Window | PieceKind::HalfWall, Slot::Edge { i, j, axis, level }) => {
                         let (a, b) = edge_cells(i, j, axis);
-                        let below = get(&stab, SlotKey(SlotType::Edge, Slot::Edge { i, j, axis, level: level - 1 })) - 10.0;
+                        let below = bearing(&stab, i, j, axis, level - 1) - 10.0;
                         let on_a = get(&stab, SlotKey(SlotType::CellFloor, Slot::Cell { i: a.0, j: a.1, level }));
                         let on_b = get(&stab, SlotKey(SlotType::CellFloor, Slot::Cell { i: b.0, j: b.1, level }));
                         below.max(on_a).max(on_b)
@@ -311,7 +325,7 @@ impl Building {
                     (PieceKind::Floor | PieceKind::Roof, Slot::Cell { i, j, level }) => {
                         let mut best: f32 = 0.0;
                         for (ei, ej, axis) in cell_edges(i, j) {
-                            best = best.max(get(&stab, SlotKey(SlotType::Edge, Slot::Edge { i: ei, j: ej, axis, level: level - 1 })) - 10.0);
+                            best = best.max(bearing(&stab, ei, ej, axis, level - 1) - 10.0);
                         }
                         for (ci, cj) in cell_corners(i, j) {
                             best = best.max(get(&stab, SlotKey(SlotType::Corner, Slot::Corner { i: ci, j: cj, level: level - 1 })) - 10.0);
@@ -410,10 +424,11 @@ pub fn piece_shapes_local(p: &Piece) -> Vec<Shape> {
             vec![Shape::Ramp { center: base + Vec3::Y * (STOREY * 0.5), half: Vec3::new(half_cell * 0.6, STOREY * 0.5, half_cell), yaw }]
         }
         (PieceKind::Pillar, _) => vec![bx(base + Vec3::Y * (STOREY * 0.5), Vec3::new(0.2, STOREY * 0.5, 0.2))],
-        (kind @ (PieceKind::Wall | PieceKind::Doorway | PieceKind::Window), Slot::Edge { axis, .. }) => {
+        (kind @ (PieceKind::Wall | PieceKind::Doorway | PieceKind::Window | PieceKind::HalfWall), Slot::Edge { axis, .. }) => {
             // Build in an edge-aligned frame (wall spans local X), then rotate for Z edges.
             let parts: Vec<(Vec3, Vec3)> = match kind {
                 PieceKind::Wall => vec![(Vec3::new(0.0, STOREY * 0.5, 0.0), Vec3::new(half_cell, STOREY * 0.5, t))],
+                PieceKind::HalfWall => vec![(Vec3::new(0.0, HALF_WALL_HEIGHT * 0.5, 0.0), Vec3::new(half_cell, HALF_WALL_HEIGHT * 0.5, t))],
                 PieceKind::Doorway => vec![
                     (Vec3::new(-1.05, STOREY * 0.5, 0.0), Vec3::new(0.45, STOREY * 0.5, t)),
                     (Vec3::new(1.05, STOREY * 0.5, 0.0), Vec3::new(0.45, STOREY * 0.5, t)),
@@ -599,13 +614,13 @@ impl Buildings {
             (PieceKind::Foundation, Slot::Cell { i, j, .. }) => {
                 [(i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)].iter().any(|&(a, c)| b.floor_at(a, c, 0).is_some_and(|f| f.kind == PieceKind::Foundation))
             }
-            (PieceKind::Wall | PieceKind::Doorway | PieceKind::Window, Slot::Edge { i, j, axis, level }) => {
+            (PieceKind::Wall | PieceKind::Doorway | PieceKind::Window | PieceKind::HalfWall, Slot::Edge { i, j, axis, level }) => {
                 let (a, c) = edge_cells(i, j, axis);
                 let floor = |cell: (i32, i32)| b.floor_at(cell.0, cell.1, level).is_some_and(|f| f.kind != PieceKind::Roof);
-                floor(a) || floor(c) || b.edge_at(i, j, axis, level - 1).is_some()
+                floor(a) || floor(c) || b.edge_at(i, j, axis, level - 1).is_some_and(|e| e.kind != PieceKind::HalfWall)
             }
             (PieceKind::Floor | PieceKind::Roof, Slot::Cell { i, j, level }) => {
-                cell_edges(i, j).iter().any(|&(ei, ej, ax)| b.edge_at(ei, ej, ax, level - 1).is_some())
+                cell_edges(i, j).iter().any(|&(ei, ej, ax)| b.edge_at(ei, ej, ax, level - 1).is_some_and(|e| e.kind != PieceKind::HalfWall))
                     || cell_corners(i, j).iter().any(|&(ci, cj)| b.at(SlotType::Corner, Slot::Corner { i: ci, j: cj, level: level - 1 }).is_some())
                     || (p.kind == PieceKind::Floor
                         && [(i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)]
@@ -803,6 +818,24 @@ mod tests {
         let env = Flat(0.0);
         let p = Placement { kind: PieceKind::Wall, building: Some(BuildingId(1)), origin: o, yaw: 0.0, slot: Slot::Edge { i: 5, j: 5, axis: Axis::Z, level: 0 }, rotation: 0, depth: 1.0 };
         assert_eq!(b.validate(&env, &p, &|b: &Building| b.is_owner(ME)), Err(PlaceError::NoSupport));
+    }
+
+    #[test]
+    fn half_walls_fence_but_support_nothing_above() {
+        let mut b = hut();
+        let o = b.buildings[0].origin;
+        for aim in [Vec3::new(1.4, 0.6, 0.0), Vec3::new(-1.4, 0.6, 0.0), Vec3::new(0.0, 0.6, 1.4), Vec3::new(0.0, 0.6, -1.4)] {
+            place(&mut b, PieceKind::HalfWall, o + aim).unwrap();
+        }
+        // Waist-high: collision ends at 1.2 m.
+        let mut shapes = Vec::new();
+        b.buildings[0].shapes(&mut shapes);
+        let top = shapes.iter().filter(|(id, _)| b.buildings[0].pieces.iter().any(|p| p.id == *id && p.kind == PieceKind::HalfWall)).map(|(_, s)| s.aabb().1.y).fold(0.0f32, f32::max);
+        assert!((top - (o.y + HALF_WALL_HEIGHT)).abs() < 0.05, "half wall top {top}");
+        // A floor above four half walls has nothing to rest on.
+        assert_eq!(place(&mut b, PieceKind::Floor, o + Vec3::new(0.0, 3.0, 0.0)).err(), Some(PlaceError::NoSupport));
+        // A full wall cannot stand on a half wall either.
+        assert_eq!(place(&mut b, PieceKind::Wall, o + Vec3::new(1.4, 4.0, 0.0)).err().is_some(), true);
     }
 
     #[test]
