@@ -29,6 +29,7 @@ pub const CONNECT_USERLOGININFO_API_LATEST: i32 = 2;
 pub const CONNECT_LOGIN_API_LATEST: i32 = 2;
 pub const CONNECT_CREATEUSER_API_LATEST: i32 = 1;
 pub const CONNECT_CREATEDEVICEID_API_LATEST: i32 = 1;
+pub const CONNECT_ADDNOTIFYAUTHEXPIRATION_API_LATEST: i32 = 1;
 pub const P2P_SOCKETID_API_LATEST: i32 = 1;
 pub const P2P_SENDPACKET_API_LATEST: i32 = 3;
 pub const P2P_GETNEXTRECEIVEDPACKETSIZE_API_LATEST: i32 = 2;
@@ -147,6 +148,17 @@ pub struct ConnectCreateDeviceIdCallbackInfo {
 }
 
 #[repr(C)]
+pub struct AddNotifyAuthExpirationOptions {
+    pub ApiVersion: i32,
+}
+
+#[repr(C)]
+pub struct AuthExpirationCallbackInfo {
+    pub ClientData: *mut c_void,
+    pub LocalUserId: ProductUserId,
+}
+
+#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SocketId {
     pub ApiVersion: i32,
@@ -258,6 +270,7 @@ pub type CreateDeviceIdCallback = extern "C" fn(*const ConnectCreateDeviceIdCall
 pub type ConnectionRequestCallback = extern "C" fn(*const OnIncomingConnectionRequestInfo);
 pub type ConnectionClosedCallback = extern "C" fn(*const OnRemoteConnectionClosedInfo);
 pub type LogCallback = extern "C" fn(*const LogMessage);
+pub type AuthExpirationCallback = extern "C" fn(*const AuthExpirationCallbackInfo);
 
 /// Function table resolved from the shared library.
 pub struct Api {
@@ -271,6 +284,8 @@ pub struct Api {
     pub Connect_CreateDeviceId: unsafe extern "C" fn(HConnect, *const ConnectCreateDeviceIdOptions, *mut c_void, CreateDeviceIdCallback),
     pub Connect_Login: unsafe extern "C" fn(HConnect, *const ConnectLoginOptions, *mut c_void, LoginCallback),
     pub Connect_CreateUser: unsafe extern "C" fn(HConnect, *const ConnectCreateUserOptions, *mut c_void, CreateUserCallback),
+    pub Connect_AddNotifyAuthExpiration:
+        unsafe extern "C" fn(HConnect, *const AddNotifyAuthExpirationOptions, *mut c_void, AuthExpirationCallback) -> NotificationId,
     pub P2P_SendPacket: unsafe extern "C" fn(HP2P, *const SendPacketOptions) -> EResult,
     pub P2P_GetNextReceivedPacketSize: unsafe extern "C" fn(HP2P, *const GetNextReceivedPacketSizeOptions, *mut u32) -> EResult,
     pub P2P_ReceivePacket:
@@ -342,6 +357,7 @@ impl Api {
             Connect_CreateDeviceId: sym!("EOS_Connect_CreateDeviceId"),
             Connect_Login: sym!("EOS_Connect_Login"),
             Connect_CreateUser: sym!("EOS_Connect_CreateUser"),
+            Connect_AddNotifyAuthExpiration: sym!("EOS_Connect_AddNotifyAuthExpiration"),
             P2P_SendPacket: sym!("EOS_P2P_SendPacket"),
             P2P_GetNextReceivedPacketSize: sym!("EOS_P2P_GetNextReceivedPacketSize"),
             P2P_ReceivePacket: sym!("EOS_P2P_ReceivePacket"),
@@ -437,6 +453,8 @@ mod tests {
         assert_eq!(size_of::<CloseConnectionOptions>(), 32);
         assert_eq!(size_of::<SetRelayControlOptions>(), 8);
         assert_eq!(size_of::<LogMessage>(), 24);
+        assert_eq!(size_of::<AddNotifyAuthExpirationOptions>(), 4);
+        assert_eq!(size_of::<AuthExpirationCallbackInfo>(), 16);
     }
 
     #[test]

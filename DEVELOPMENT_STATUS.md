@@ -202,7 +202,7 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   in the client (in-engine screenshot), unicast query from Python. Broadcast discovery could
   not be verified on this machine because ufw drops inbound LAN UDP (documented fix).
 
-### Epic Online Services join codes ✅ (awaiting credentials)
+### Epic Online Services join codes ✅ (verified live)
 - `crates/corrosion_eos`: SDK loaded at runtime (libloading; nothing proprietary linked),
   hand-written FFI with layouts verified against the real headers, one service thread doing
   device-ID login and UDP ⇄ EOS P2P forwarding with fragmentation (P2P max 1170 bytes,
@@ -210,10 +210,10 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - Hosting also shares over EOS (join code in the chat feed and pause menu); Connect accepts
   join codes; `corrosion-server --eos`; `corrosion --eos-setup` creates the private
   credentials file; `eos_check` example verifies login.
-- Verified: SDK loads, initialises, creates the platform, Epic answers the device-ID call
-  (InvalidCredentials with placeholder credentials). Loopback relay integration test covers
-  the tunnel + fragmentation with real game traffic. A live P2P session needs the product's
-  client ID/secret (see `docs/EOS.md`).
+- Verified live with the product's credentials: login + join code (`eos_check`), 60/60
+  datagrams incl. fragmented ones between two EOS identities (`eos_tunnel_test`), and a real
+  netcode client joining `corrosion-server --eos` by code in 2.4 s (`eos_join_check`).
+  Re-login on auth expiry; `CORROSION_EOS_VERBOSE=1` shows backend errors.
 
 ## Current architecture
 
@@ -252,8 +252,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 ## Next tasks
 
-1. Fill in EOS credentials (`corrosion --eos-setup`, `docs/EOS.md`) and test a live session
-   between two machines.
+1. Try an EOS join between two real machines/networks (verified on one machine so far).
 4. World content: roads, ruins, abandoned buildings; server browser (Cloudflare Workers list).
 5. Release build + performance pass on an idle machine.
 

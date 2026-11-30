@@ -168,6 +168,11 @@ extern "C" fn on_connection_closed(info: *const ffi::OnRemoteConnectionClosedInf
     }
 }
 
+extern "C" fn on_auth_expiring(info: *const ffi::AuthExpirationCallbackInfo) {
+    // SAFETY: ClientData is the leaked flag owned by the service thread.
+    unsafe { (*((*info).ClientData as *const Cell<bool>)).set(true) };
+}
+
 extern "C" fn on_log(msg: *const ffi::LogMessage) {
     // SAFETY: the SDK passes valid NUL-terminated strings for the call's duration.
     let (cat, text, level) = unsafe {
@@ -437,11 +442,17 @@ fn run(api: &'static Api, creds: &Credentials, display_name: &str, cache: &std::
     unsafe { (api.P2P_SetRelayControl)(p2p_handle, &relay) };
 
     let local = login(&platform, connect, display_name)?;
+    // Device logins expire; EOS warns shortly before, and logging in again
+    // refreshes the token (same device, same Product User ID).
+    let expiring: &'static Cell<bool> = Box::leak(Box::new(Cell::new(false)));
+    let exp_opts = ffi::AddNotifyAuthExpirationOptions { ApiVersion: ffi::CONNECT_ADDNOTIFYAUTHEXPIRATION_API_LATEST };
+    // SAFETY: the flag is leaked ('static) and only touched on this thread.
+    unsafe { (api.Connect_AddNotifyAuthExpiration)(connect, &exp_opts, expiring as *const _ as *mut c_void, on_auth_expiring) };
     let code = api.user_id_string(local).ok_or("could not read the EOS user ID")?;
     log::info!("EOS ready; join code {}", crate::pretty_join_code(&code));
     set_login(LoginState::Ready { code });
 
-    let p2p = P2p { api, handle: p2p_handle, local, socket: ffi::SocketId::new(SOCKET_NAME) };
+    let mut p2p = P2p { api, handle: p2p_handle, local, socket: ffi::SocketId::new(SOCKET_NAME) };
     let requests: &'static RefCell<Vec<ProductUserId>> = Box::leak(Box::new(RefCell::new(Vec::new())));
     let closed: &'static RefCell<Vec<(ProductUserId, i32)>> = Box::leak(Box::new(RefCell::new(Vec::new())));
     let req_opts = ffi::AddNotifyPeerConnectionRequestOptions {
@@ -465,6 +476,13 @@ fn run(api: &'static Api, creds: &Credentials, display_name: &str, cache: &std::
     let mut udp_buf = vec![0u8; 2048];
     loop {
         platform.tick();
+        if expiring.replace(false) {
+            log::info!("EOS: refreshing login");
+            match login(&platform, connect, display_name) {
+                Ok(user) => p2p.local = user,
+                Err(e) => log::warn!("EOS: could not refresh the login: {e}"),
+            }
+        }
         // Commands from the game.
         loop {
             match rx.try_recv() {

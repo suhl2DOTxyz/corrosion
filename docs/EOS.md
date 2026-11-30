@@ -1,10 +1,17 @@
 # Epic Online Services (optional join codes)
 
-Status: **implemented; needs the maintainer's EOS credentials to go live.**
-Plumbing verified on 2026-11-30 against SDK 1.20.0.3: the library loads,
-`EOS_Initialize` and `EOS_Platform_Create` succeed and Epic's backend answers
-the device-ID request (with `EOS_InvalidCredentials` for placeholder client
-credentials, as expected). A full login and P2P session need real credentials.
+Status: **working** (verified 2026-11-30 with SDK 1.20.0.3 and the product's
+Dev sandbox credentials):
+
+* `eos_check`: device-ID login creates the product user and prints the join code.
+* `eos_tunnel_test`: two EOS identities exchanged 60/60 datagrams through EOS P2P,
+  including 20 fragmented 1300-byte ones.
+* `eos_join_check` against `corrosion-server --eos`: a real netcode game client
+  joined by join code in 2.4 s and received the welcome, world state and snapshots.
+
+The service re-logs in when EOS warns that the device token is about to expire.
+For setup problems run with `CORROSION_EOS_VERBOSE=1` to see Epic's backend
+errors (e.g. `invalid_client` means the client ID/secret pair is wrong).
 
 ## What it does
 
@@ -72,10 +79,17 @@ can extract it from the binary); Epic designs client policies with that in mind.
 
 ## Testing P2P
 
-Two machines (or two user accounts, since a device ID belongs to a user's
-cache directory): host a world with "Friends can join" on, read the join code
-from the pause menu, and on the other machine enter it in **Connect to server**.
-The host's log shows `EOS: peer … connected`.
+A device ID belongs to the OS user, so a second identity on one machine needs a
+different `HOME` (credentials can stay where they are via `XDG_CONFIG_HOME`):
+
+```sh
+corrosion-server --eos                       # prints "EOS join code: ..."
+HOME=/tmp/other XDG_CONFIG_HOME=$HOME/.config \
+  cargo run -p corrosion_server --example eos_join_check -- <code>
+```
+
+In the game: host a world with "Friends can join" on, read the join code from
+the pause menu, and on the other machine enter it in **Connect to server**.
 
 ## Legal
 
