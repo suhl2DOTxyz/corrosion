@@ -93,7 +93,7 @@ fn charge_messages(
         }),
         // Matte, faceted puffs (no glossy highlights) to match the low-poly world.
         smoke_mat: materials.add(StandardMaterial {
-            base_color: Color::srgba(0.2, 0.19, 0.18, 0.6),
+            base_color: Color::srgba(0.3, 0.29, 0.28, 0.42),
             perceptual_roughness: 1.0,
             reflectance: 0.0,
             alpha_mode: AlphaMode::Blend,
@@ -150,7 +150,7 @@ fn charge_messages(
                 let mut rng = corrosion_shared::rng::Pcg32::new(*id as u64 ^ 0xB1A5);
                 for k in 0..9 {
                     let off = Vec3::new(rng.range(-0.9, 0.9), rng.range(0.1, 1.4), rng.range(-0.9, 0.9));
-                    let size = rng.range(0.25, 0.45) * radius;
+                    let size = rng.range(0.18, 0.32) * radius;
                     commands.spawn((
                         Mesh3d(a.puff.clone()),
                         MeshMaterial3d(a.smoke_mat.clone()),

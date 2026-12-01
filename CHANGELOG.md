@@ -6,6 +6,14 @@ this file only records what changed and when.
 
 ## 2026-12-01
 
+- **Name tags and held items for other players.** New `crates/corrosion_client/src/nametags.rs`
+  (tags within 28 m, hidden behind terrain/trees/walls); `remote.rs` draws the held item in
+  the right hand; `viewmodel::HeldMeshes` is now a shared resource. Autotest checks both
+  with an injected second player. Smoke from explosions toned down (lighter, smaller).
+  Verified: clippy 0 warnings, 187 tests pass, autotest all checks passed.
+
+### Earlier: explosives
+
 - **Explosive charges.** New `explosive_charge` (research-locked workbench recipe): thrown
   with left click, sticks where it lands and explodes after 5 s (300 damage, 4 m radius).
   New `DamageKind::Explosive` (1/3/8 charges for wood/stone/metal walls); walls shield

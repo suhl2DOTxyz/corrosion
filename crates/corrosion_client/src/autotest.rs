@@ -45,6 +45,7 @@ impl Plugin for AutotestPlugin {
                 .add_systems(Update, start_game.run_if(in_state(AppState::MainMenu)))
                 .add_systems(Update, drive_ui.run_if(in_state(InGameMenu::Inventory)))
                 .add_systems(Update, count_sounds)
+                .add_systems(Update, other_player_check.run_if(in_state(AppState::InGame)))
                 .add_systems(PreUpdate, drive.after(bevy::input::InputSystems).run_if(in_state(AppState::InGame)));
         }
     }
@@ -792,7 +793,8 @@ fn drive(
                 at.check(exploded, "thrown charge explodes");
                 send(&mut client, &ClientMessage::Chat("/heal".into()));
             }
-            if at.timer > 59.3 {
+            // (59.4 - 61.6: `other_player_check` shows a fake second player.)
+            if at.timer > 62.0 {
                 next_step(&mut at);
             }
         }
@@ -858,3 +860,63 @@ fn menu_shot(time: Res<Time>, mut commands: Commands, mut t: Local<f32>, mut exi
         exit.write(AppExit::Success);
     }
 }
+
+/// Village step only: injects a second player ("Wanderer", holding a metal pickaxe) through the
+/// normal network message path, stands them in front of the camera and checks that their
+/// name tag shows and the pickaxe is in their hand.
+#[allow(clippy::too_many_arguments)]
+fn other_player_check(
+    mut at: ResMut<Autotest>,
+    mut commands: Commands,
+    mut out: MessageWriter<crate::net::NetMessage>,
+    data: Res<Data>,
+    world: Option<Res<GameWorld>>,
+    cam: Query<&GlobalTransform, With<crate::player::PlayerCamera>>,
+    mut dummy: Query<(&mut crate::remote::RemoteEntity, &mut Transform, &mut Visibility)>,
+    held: Query<&crate::remote::HeldItemView>,
+    labels: Query<(&Text, &InheritedVisibility)>,
+) {
+    const ID: corrosion_network::NetId = corrosion_network::NetId(0xFFFF_FF00);
+    if at.step != 12 || at.timer < 59.4 {
+        return;
+    }
+    let spawn_bit = 1 << 28;
+    if at.done & spawn_bit == 0 {
+        at.done |= spawn_bit;
+        out.write(crate::net::NetMessage(corrosion_network::ServerMessage::EntitySpawned { id: ID, kind: corrosion_network::EntityKind::Player { name: "Wanderer".into() } }));
+        return;
+    }
+    let (Ok(eye), Some(world)) = (cam.single(), world) else { return };
+    let pickaxe = Some(data.0.items.expect_id("metal_pickaxe"));
+    for (mut r, mut tf, mut vis) in &mut dummy {
+        if r.id != ID {
+            continue;
+        }
+        let fwd = eye.forward().as_vec3();
+        let flat = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero();
+        let mut p = eye.translation() + flat * 4.0;
+        p.y = world.generator.ground_height(p.x, p.z);
+        let v = (eye.translation() - p).normalize_or_zero();
+        r.position = p;
+        r.held = pickaxe;
+        *tf = Transform::from_translation(p).with_rotation(Quat::from_rotation_y((-v.x).atan2(-v.z)));
+        *vis = Visibility::Inherited;
+    }
+    let shot_bit = 1 << 29;
+    if at.timer >= 60.6 && at.done & shot_bit == 0 {
+        at.done |= shot_bit;
+        let tag = labels.iter().any(|(t, v)| t.0 == "Wanderer" && v.get());
+        at.check(tag, "other players have a name tag");
+        at.check(held.iter().any(|h| Some(h.0) == pickaxe), "other players hold their item");
+        at.shots += 1;
+        let path = at.out_dir.join(format!("{:02}_other_player.png", at.shots));
+        info!("AUTOTEST screenshot {}", path.display());
+        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+    }
+    let gone_bit = 1 << 30;
+    if at.timer >= 61.6 && at.done & gone_bit == 0 {
+        at.done |= gone_bit;
+        out.write(crate::net::NetMessage(corrosion_network::ServerMessage::EntityDespawned(ID)));
+    }
+}
+

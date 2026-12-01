@@ -31,6 +31,7 @@ pub struct ViewModelPlugin;
 
 impl Plugin for ViewModelPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<HeldMeshes>();
         app.init_resource::<Feedback>()
             .add_systems(Update, spawn_view_camera.run_if(in_state(AppState::InGame)))
             .add_systems(
@@ -74,8 +75,22 @@ struct Flight {
     life: f32,
 }
 
+/// Held-item meshes by item (shared by the view model and other players' hands).
 #[derive(Resource, Default)]
-struct HeldMeshes(HashMap<ItemId, Handle<Mesh>>);
+pub struct HeldMeshes(HashMap<ItemId, Handle<Mesh>>);
+
+impl HeldMeshes {
+    pub fn get(&mut self, id: ItemId, data: &Data, meshes: &mut Assets<Mesh>) -> Handle<Mesh> {
+        self.0
+            .entry(id)
+            .or_insert_with(|| {
+                let def = data.0.items.get(id);
+                let (p, s) = (def.icon.primary, def.icon.secondary);
+                meshes.add(to_mesh(held_mesh(&def.icon.shape, [p.0, p.1, p.2], [s.0, s.1, s.2])))
+            })
+            .clone()
+    }
+}
 
 /// Adds the view-model camera once the player camera exists (it is spawned by
 /// another `OnEnter` system, so we react to it being added).
@@ -173,7 +188,7 @@ fn update_view_model(
     swing: Res<SwingState>,
     material: Option<Res<ObjectMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut held: Local<HeldMeshes>,
+    mut held: ResMut<HeldMeshes>,
     player: Query<&Motor, With<LocalPlayer>>,
     mut vm: Query<(Entity, &mut ViewModel, &mut Transform, Option<&Children>)>,
     mut light: Query<(&mut PointLight, &mut Visibility), With<LocalTorchLight>>,
@@ -190,15 +205,7 @@ fn update_view_model(
             }
         }
         if let Some(id) = item {
-            let def = data.0.items.get(id);
-            let mesh = held
-                .0
-                .entry(id)
-                .or_insert_with(|| {
-                    let (p, s) = (def.icon.primary, def.icon.secondary);
-                    meshes.add(to_mesh(held_mesh(&def.icon.shape, [p.0, p.1, p.2], [s.0, s.1, s.2])))
-                })
-                .clone();
+            let mesh = held.get(id, &data, &mut meshes);
             commands.entity(entity).with_child((
                 Mesh3d(mesh),
                 MeshMaterial3d(material.0.clone()),

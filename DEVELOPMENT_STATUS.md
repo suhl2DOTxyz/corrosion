@@ -271,6 +271,15 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   clear of ruins and roads (the biome changes had moved it onto a slope, making the base
   step flaky) and heals after the scavenger ruin. Client logs server notices.
 
+### Other players: name tags and held items ✅
+- Names float above other players within 28 m when nothing (terrain, trees, walls) is in
+  the way (line of sight re-checked 4×/s), fading out with distance; hidden when dead.
+- The item another player holds (already in every snapshot) is drawn in their right hand,
+  using the same models as the first-person view (`viewmodel::HeldMeshes`, now shared).
+- Autotest injects a second player through the normal network message path, checks the tag
+  is visible and the pickaxe is in their hand, and screenshots it. The village step also
+  stops facing the trader before the explosion check.
+
 ### Explosive charges (raiding) ✅
 - `explosive_charge` (workbench, research 150 scrap; 50 gunpowder, 20 metal fragments,
   5 cloth). Left click throws it (14 m/s); it flies under gravity, sticks to the first
@@ -354,15 +363,13 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 - Each building piece is its own entity (batched by Bevy); very large bases may need merged meshes.
 - Models are still low-poly (now textured); trees use leaf-textured blobs, not alpha cards.
 - No shoreline foam or underwater caustics yet; reflections show the sky only (not terrain).
-- Remote players have no name tags or held-item models yet.
 - Server logs printed before the log plugin starts (world load messages) are not shown.
 
 ## Next tasks
 
 1. Try an EOS join between two real machines/networks (verified on one machine so far).
-2. Name tags and held-item models for remote players.
-3. Internet server list (a public master list; the browser has LAN, recent and manual entries today).
-4. Performance pass on an idle machine; merged meshes for very large bases.
+2. Internet server list (a public master list; the browser has LAN, recent and manual entries today).
+3. Performance pass on an idle machine; merged meshes for very large bases.
 
 ## Commands to resume
 

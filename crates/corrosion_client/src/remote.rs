@@ -25,7 +25,7 @@ impl Plugin for RemotePlugin {
             .init_resource::<ServerTime>()
             .add_systems(Startup, (build_meshes, build_animal_meshes))
             .add_systems(OnEnter(AppState::Connecting), reset)
-            .add_systems(Update, (handle_messages, interpolate, animate_players, animate_animals).chain().run_if(resource_exists::<Session>));
+            .add_systems(Update, (handle_messages, interpolate, animate_players, animate_animals, remote_held_items).chain().run_if(resource_exists::<Session>));
     }
 }
 
@@ -470,3 +470,48 @@ fn animate_players(
         tf.rotation = Quat::from_rotation_y(t * 0.8);
     }
 }
+
+/// The item a remote player is holding, attached to their right hand.
+#[derive(Component)]
+pub struct HeldItemView(pub ItemId);
+
+/// Puts each remote player's held item in their right hand.
+fn remote_held_items(
+    mut commands: Commands,
+    data: Res<crate::net::Data>,
+    material: Option<Res<crate::objects::ObjectMaterial>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut cache: ResMut<crate::viewmodel::HeldMeshes>,
+    players: Query<(&RemoteEntity, &Children), With<RemotePlayerView>>,
+    arms: Query<(&Limb, Option<&Children>)>,
+    held: Query<&HeldItemView>,
+) {
+    let Some(material) = material else { return };
+    for (r, children) in &players {
+        let want = if r.flags & anim::DEAD != 0 { None } else { r.held };
+        let Some((arm, arm_children)) = children.iter().find_map(|c| match arms.get(c) {
+            Ok((Limb::RightArm, ch)) => Some((c, ch)),
+            _ => None,
+        }) else {
+            continue;
+        };
+        let current = arm_children.and_then(|ch| ch.iter().find_map(|c| held.get(c).ok().map(|h| (c, h.0))));
+        if current.map(|c| c.1) == want {
+            continue;
+        }
+        if let Some((e, _)) = current {
+            commands.entity(e).despawn();
+        }
+        if let Some(id) = want {
+            let mesh = cache.get(id, &data, &mut meshes);
+            // In the fist at the end of the arm, pointing forward.
+            commands.entity(arm).with_child((
+                Mesh3d(mesh),
+                MeshMaterial3d(material.0.clone()),
+                Transform::from_xyz(0.0, -0.6, -0.03).with_rotation(Quat::from_rotation_x(-1.3)),
+                HeldItemView(id),
+            ));
+        }
+    }
+}
+
