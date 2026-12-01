@@ -53,6 +53,7 @@ headless dedicated server.
   distance fog, animated sea with shallow-water color and shoreline foam, and underwater fog
 - Persistent, versioned, crash-safe world saves (players, inventories, buildings, deployables,
   depleted nodes and dropped items)
+- Ground pickups gently bob and rotate so dropped loot is easy to spot in the world
 - Main menu, direct connect, settings (display, graphics, audio, mouse, key rebinding),
   pause menu, death screen, F3 debug overlay, F12 screenshots
 

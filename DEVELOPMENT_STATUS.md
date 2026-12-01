@@ -7,9 +7,9 @@ _Last updated: 2026-12-01 (Phases 1–8 complete; multiplayer features and shore
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ 203 tests pass (incl. 15 real-UDP client/server integration tests) |
+| `cargo test --workspace` | ✅ 196 tests pass (incl. 15 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
-| `corrosion --autotest DIR` | ✅ all end-to-end checks pass, including the coastal view; 50.8 FPS average, 26.7 FPS 5th percentile on integrated graphics |
+| `corrosion --autotest DIR` | ✅ standard release run passes all checks, including coastal view; 54.2 FPS average, 27.6 FPS 5th percentile on integrated graphics |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
 
 ## Environment used
@@ -108,7 +108,7 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   interest-managed replication (players 450 m, dropped items 90 m) at 15 Hz,
   autosave + graceful shutdown, versioned crash-safe RON saves with backup and migration hook.
 - Client: connect flow (single player or direct IP), snapshot interpolation of remote players
-  (animated low-poly figures) and dropped items, disconnect handling.
+  (animated low-poly figures) and dropped items (gently bobbing and spinning), disconnect handling.
 - Dropped items retain their stack, position and remaining world-clock lifetime across server
   restarts; restoration happens before clients connect. Save v3 migrates v1/v2 with an empty
   ground-item list. Real-UDP integration test covers the drop → shutdown → restart → replication

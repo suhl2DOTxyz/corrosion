@@ -432,7 +432,7 @@ fn animate_players(
     time: Res<Time>,
     mut players: Query<(&RemoteEntity, &mut RemotePlayerView, &Children, &mut Transform), Without<Limb>>,
     mut limbs: Query<(&Limb, &mut Transform)>,
-    mut items: Query<(&mut Transform, &DroppedItemView), (Without<Limb>, Without<RemotePlayerView>)>,
+    mut items: Query<(&RemoteEntity, &mut Transform), (With<DroppedItemView>, Without<Limb>, Without<RemotePlayerView>)>,
 ) {
     let dt = time.delta_secs();
     for (r, mut view, children, mut tf) in &mut players {
@@ -466,9 +466,15 @@ fn animate_players(
         }
     }
     let t = time.elapsed_secs();
-    for (mut tf, _) in &mut items {
-        tf.rotation = Quat::from_rotation_y(t * 0.8);
+    for (remote, mut tf) in &mut items {
+        *tf = dropped_item_pose(remote.position, remote.id, t);
     }
+}
+
+fn dropped_item_pose(position: Vec3, id: NetId, elapsed: f32) -> Transform {
+    let phase = (id.0 % 997) as f32 * std::f32::consts::TAU / 997.0;
+    Transform::from_translation(position + Vec3::Y * ((elapsed * 2.4 + phase).sin() * 0.04))
+        .with_rotation(Quat::from_rotation_y(elapsed * 0.8 + phase))
 }
 
 /// The item a remote player is holding, attached to their right hand.
@@ -512,6 +518,24 @@ fn remote_held_items(
                 HeldItemView(id),
             ));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropped_items_bob_and_spin_without_drifting() {
+        let position = Vec3::new(12.0, 3.0, -7.0);
+        let first = dropped_item_pose(position, NetId(42), 0.0);
+        let later = dropped_item_pose(position, NetId(42), 0.5);
+        assert_eq!(first.translation.x, position.x);
+        assert_eq!(first.translation.z, position.z);
+        assert_eq!(later.translation.x, position.x);
+        assert_eq!(later.translation.z, position.z);
+        assert!((first.translation.y - later.translation.y).abs() > 0.01, "item did not bob");
+        assert!(first.rotation.dot(later.rotation).abs() < 0.999, "item did not spin");
     }
 }
 

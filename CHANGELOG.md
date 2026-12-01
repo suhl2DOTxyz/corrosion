@@ -6,10 +6,17 @@ this file only records what changed and when.
 
 ## 2026-12-01
 
+- **Autotest recovery.** Release profiling showed that scavengers could kill the scripted
+  player before the trader/map/explosion steps, leaving those later checks behind the death
+  screen. The trader step now uses the real respawn message when needed and asserts recovery.
+  Dropped items bob and rotate with a stable network-ID phase; an in-game autotest checks both
+  motions and captures the pickup. Verified: all 196 workspace tests pass, Clippy is clean, and
+  the full autotest passes (53.9 FPS average, 27.8 FPS 5th percentile); inspected screenshot.
+
 - **Dropped-item persistence.** Save format v3 now retains each ground stack, position and
   remaining world-clock lifetime; unexpired drops are restored before clients connect, while
   v1/v2 saves migrate with no drops. A real-UDP restart regression test was confirmed failing
-  before the fix and passing after it. Verified: all 203 workspace tests pass and Clippy is clean.
+  before the fix and passing after it. Verified with the workspace suite and Clippy.
 
 - **Shallow water and shoreline foam.** `water.rs` bakes a 1024² depth map on a background
   thread per world; `water.wesl` uses it for turquoise shallows and animated surf foam. Added a

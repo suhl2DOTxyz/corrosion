@@ -18,6 +18,7 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy_renet::RenetClient;
 use corrosion_network::ClientMessage;
+use corrosion_network::NetId;
 use corrosion_gameplay::deployables::DeployableKind;
 use corrosion_world::Biome;
 use corrosion_world::objects::{ObjectClass, WorldObject};
@@ -46,7 +47,13 @@ impl Plugin for AutotestPlugin {
                 .add_systems(Update, drive_ui.run_if(in_state(InGameMenu::Inventory)))
                 .add_systems(Update, count_sounds)
                 .add_systems(Update, other_player_check.run_if(in_state(AppState::InGame)))
-                .add_systems(PreUpdate, drive.after(bevy::input::InputSystems).run_if(in_state(AppState::InGame)));
+                .add_systems(
+                    PreUpdate,
+                    (drive, dropped_item_animation_test)
+                        .chain()
+                        .after(bevy::input::InputSystems)
+                        .run_if(in_state(AppState::InGame)),
+                );
         }
     }
 }
@@ -140,6 +147,83 @@ fn count_sounds(mut at: ResMut<Autotest>, mut sfx: MessageReader<crate::audio::P
     }
 }
 
+fn take_test_screenshot(commands: &mut Commands, at: &mut Autotest, name: &str) -> PathBuf {
+    at.shots += 1;
+    let path = at.out_dir.join(format!("{:02}_{name}.png", at.shots));
+    let _ = std::fs::create_dir_all(&at.out_dir);
+    commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path.clone()));
+    path
+}
+
+fn dropped_item_animation_test(
+    mut commands: Commands,
+    mut at: ResMut<Autotest>,
+    time: Res<Time>,
+    local: Res<LocalState>,
+    data: Res<Data>,
+    client: Option<ResMut<RenetClient>>,
+    remote_items: Query<(&crate::remote::RemoteEntity, &Transform, &Visibility), With<crate::remote::DroppedItemView>>,
+) {
+    if at.step != 5 || at.timer < 0.8 {
+        return;
+    }
+    let Some(mut client) = client else { return };
+    if at.done & (1 << 1) == 0 {
+        at.done |= 1 << 1;
+        let wood = data.0.items.expect_id("wood");
+        if let Some(slot) = local.inventory.main.slots.iter().position(|s| s.is_some_and(|s| s.item == wood)) {
+            send(&mut client, &ClientMessage::Inventory(corrosion_network::InventoryAction::Drop {
+                slot: SlotRef::new(ContainerId::Main, slot),
+                amount: 1,
+            }));
+            info!("AUTOTEST requested a one-unit wood drop from main slot {slot}");
+        } else {
+            at.check(false, "wood available for dropped-item animation");
+        }
+    }
+    if at.done & (1 << 2) == 0
+        && at.timer < 2.2
+        && let Some((remote, tf, _)) = remote_items.iter().find(|(_, _, visibility)| **visibility == Visibility::Inherited)
+    {
+        match at.dropped_item_pose {
+            Some((id, sampled_at, y, rotation)) if id == remote.id => {
+                if time.elapsed_secs() - sampled_at >= 0.45 {
+                    let bob_delta = (tf.translation.y - y).abs();
+                    let spin_dot = rotation.dot(tf.rotation).abs();
+                    let bobbed = bob_delta > 0.01;
+                    let spun = spin_dot < 0.999;
+                    if bobbed && spun {
+                        at.check(true, "dropped items bob and spin");
+                        let path = take_test_screenshot(&mut commands, &mut at, "dropped_item_animation");
+                        info!("AUTOTEST screenshot {}", path.display());
+                        at.done |= 1 << 2;
+                        at.dropped_item_pose = None;
+                    } else {
+                        info!("AUTOTEST item motion sample: bob delta {bob_delta:.4}, rotation dot {spin_dot:.5}");
+                        at.dropped_item_pose = Some((remote.id, time.elapsed_secs(), tf.translation.y, tf.rotation));
+                    }
+                }
+            }
+            _ => {
+                info!("AUTOTEST observing replicated dropped item {} at {:?}", remote.id.0, tf.translation);
+                at.dropped_item_pose = Some((remote.id, time.elapsed_secs(), tf.translation.y, tf.rotation));
+            }
+        }
+    }
+    if at.timer > 2.2 {
+        if at.done & (1 << 2) == 0 {
+            let visible = remote_items.iter().any(|(_, _, visibility)| *visibility == Visibility::Inherited);
+            at.check(visible, "dropped wood becomes visible to the client");
+            if visible {
+                at.check(false, "dropped items bob and spin");
+            }
+        }
+        at.step += 1;
+        at.timer = 0.0;
+        at.done = 0;
+    }
+}
+
 /// Returns the output directory when `--autotest` was passed on the command line.
 pub fn autotest_dir() -> Option<PathBuf> {
     let args: Vec<String> = std::env::args().collect();
@@ -163,6 +247,7 @@ struct Autotest {
     done: u32,
     sounds: std::collections::HashMap<String, u32>,
     failures: Vec<String>,
+    dropped_item_pose: Option<(NetId, f32, f32, Quat)>,
 }
 
 impl Autotest {
@@ -427,9 +512,8 @@ fn drive(
             if once(&mut at, 0, 0.0) {
                 keys.press(KeyCode::Tab);
             }
-            if at.timer > 0.5 {
+            if once(&mut at, 3, 0.5) {
                 at.check(*menu.get() == InGameMenu::None, "inventory screen closes");
-                next_step(&mut at);
             }
         }
         // Building: go to open grassland and get materials.
@@ -748,10 +832,19 @@ fn drive(
             // Visit a village trader and open the trade screen.
             let post = world.generator.ruins().sites.iter().find_map(|r| r.trader);
             if let Some(post) = post {
-                if once(&mut at, 11, 42.6) {
-                    // Leave the scavengers behind and patch up.
-                    send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", post.x + 1.5, post.z + 1.5)));
-                    send(&mut client, &ClientMessage::Chat("/heal".into()));
+                if at.timer >= 42.6 && at.done & (1 << 11) == 0 {
+                    if local.dead.is_some() {
+                        // The scavengers can kill us before we reach the trader; use the real respawn path.
+                        if at.done & (1 << 31) == 0 {
+                            at.done |= 1 << 31;
+                            send(&mut client, &ClientMessage::Respawn { bag: None });
+                        }
+                    } else {
+                        // Leave the scavengers behind and patch up.
+                        at.done |= 1 << 11;
+                        send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", post.x + 1.5, post.z + 1.5)));
+                        send(&mut client, &ClientMessage::Chat("/heal".into()));
+                    }
                 }
                 if at.timer > 43.5 && at.timer < 52.6 {
                     let to = post + Vec3::Y * 1.4 - (pos + Vec3::Y * 1.65);
@@ -759,6 +852,7 @@ fn drive(
                     look.pitch = (to.y / Vec2::new(to.x, to.z).length().max(0.1)).atan();
                 }
                 if once(&mut at, 12, 47.0) {
+                    at.check(local.dead.is_none(), "autotest respawned before trader");
                     let trader = remote_animals.iter().find(|a| a.1.species == corrosion_gameplay::ai::Species::Trader).map(|a| a.0.id);
                     at.check(trader.is_some(), "a trader stands at the village");
                     partner.0 = trader;
