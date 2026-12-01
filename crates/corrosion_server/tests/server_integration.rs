@@ -917,3 +917,93 @@ fn tool_cupboard_authorises_friends_on_a_base() {
     drop(server);
     let _ = std::fs::remove_dir_all(&save);
 }
+
+#[test]
+fn explosive_charges_breach_stone_but_not_through_walls() {
+    use corrosion_gameplay::building::{PieceKind, Tier};
+    let reg = ItemRegistry::builtin();
+    let save = temp_save("explosives");
+    let mut cfg = config(save.clone());
+    cfg.allow_cheats = true;
+    let server = EmbeddedServer::start(cfg).expect("server starts");
+
+    let mut a = TestClient::connect(server.addr, "Raider", [0xE5; 16]);
+    a.wait_for_welcome();
+    a.send(&ClientMessage::Chat("/give wood 3000".into()));
+    a.send(&ClientMessage::Chat("/give stone 3000".into()));
+    equip(&mut a, &reg, "building_plan", 2);
+    let wg = WorldGen::new(WorldSettings { seed: 1337, size: 2048.0 });
+    for k in 0..16 {
+        let ang = k as f32 * 0.4;
+        let aim_xz = a.position + Vec3::new(ang.cos(), 0.0, ang.sin()) * 3.5;
+        let aim = Vec3::new(aim_xz.x, wg.ground_height(aim_xz.x, aim_xz.z), aim_xz.z);
+        a.send(&ClientMessage::Build { kind: PieceKind::Foundation, aim, yaw: 0.0, rotation: 0 });
+        a.pump(Duration::from_millis(250));
+        if !a.buildings.is_empty() {
+            break;
+        }
+    }
+    let b0 = a.buildings.values().next().cloned().unwrap_or_else(|| panic!("no foundation: {:?}", a.notices));
+    let world = |l: Vec3| b0.origin + Vec3::new(l.x * b0.yaw.cos() + l.z * b0.yaw.sin(), l.y, -l.x * b0.yaw.sin() + l.z * b0.yaw.cos());
+    a.send(&ClientMessage::Build { kind: PieceKind::Wall, aim: world(Vec3::new(1.4, 1.0, 0.0)), yaw: 0.0, rotation: 0 });
+    a.pump(Duration::from_millis(400));
+    let pieces = a.buildings[&b0.id.0].pieces.clone();
+    let wall = pieces.iter().find(|p| p.kind == PieceKind::Wall).map(|p| p.id).unwrap_or_else(|| panic!("no wall: {:?}", a.notices));
+    equip(&mut a, &reg, "hammer", 3);
+    for p in &pieces {
+        a.send(&ClientMessage::Upgrade { piece: p.id, tier: Tier::Stone });
+    }
+    a.pump(Duration::from_millis(400));
+    assert!(a.buildings[&b0.id.0].pieces.iter().all(|p| p.tier == Tier::Stone), "upgrade failed: {:?}", a.notices);
+
+    // Raider outside one side of the wall, a bystander right behind the other side.
+    let at = |c: &mut TestClient, l: Vec3| {
+        let p = world(l);
+        c.send(&ClientMessage::Chat(format!("/tp {} {}", p.x, p.z)));
+        c.pump(Duration::from_millis(400));
+    };
+    at(&mut a, Vec3::new(-3.8, 0.0, 0.0));
+    let mut b = TestClient::connect(server.addr, "Bystander", identity_spawning_near(a.position));
+    b.wait_for_welcome();
+    b.send(&ClientMessage::Chat("/tp 0 0".into()));
+    b.pump(Duration::from_millis(200));
+    at(&mut b, Vec3::new(3.3, 0.0, 0.0));
+    a.send(&ClientMessage::Chat("/give explosive_charge 3".into()));
+    equip(&mut a, &reg, "explosive_charge", 4);
+
+    let throw = |a: &mut TestClient, target: Vec3| {
+        let eye = a.position + Vec3::Y * 1.6;
+        // Aim a little high: the charge drops on its way.
+        let dir = (target + Vec3::Y * 0.12 * eye.distance(target) - eye).normalize();
+        a.send(&ClientMessage::Primary { origin: eye, dir });
+        a.pump(Duration::from_millis(1200));
+    };
+    let wall_health = |c: &TestClient| c.buildings.get(&b0.id.0).and_then(|b| b.pieces.iter().find(|p| p.id == wall)).map(|p| p.health);
+    let start_health = wall_health(&a).unwrap();
+    throw(&mut a, world(Vec3::new(1.3, 1.6, 0.0)));
+    a.pump(Duration::from_millis(4600));
+    b.pump(Duration::from_millis(100));
+    let after_one = wall_health(&a);
+    assert!(after_one.is_some_and(|h| h < start_health * 0.75), "one charge: wall {after_one:?} of {start_health}; notices {:?}", a.notices);
+    assert_eq!(b.damage_taken, 0.0, "the blast went through the stone wall");
+    assert_eq!(a.damage_taken, 0.0, "raider 5 m away was hurt");
+
+    for _ in 0..2 {
+        throw(&mut a, world(Vec3::new(1.3, 1.6, 0.0)));
+        a.pump(Duration::from_millis(4600));
+    }
+    assert_eq!(wall_health(&a), None, "three charges did not destroy the stone wall");
+
+    // In the open, a charge hurts people nearby.
+    let ground = world(Vec3::new(-7.0, 0.0, 0.0));
+    let ground = Vec3::new(ground.x, wg.ground_height(ground.x, ground.z), ground.z);
+    b.send(&ClientMessage::Chat(format!("/tp {} {}", ground.x + 1.5, ground.z + 1.5)));
+    b.pump(Duration::from_millis(400));
+    throw(&mut a, ground);
+    a.pump(Duration::from_millis(4600));
+    b.pump(Duration::from_millis(200));
+    assert!(b.damage_taken > 20.0, "bystander next to an open-air blast took {} damage", b.damage_taken);
+    assert_eq!(a.count(&reg, "explosive_charge"), 0, "charges were not used up");
+    drop(server);
+    let _ = std::fs::remove_dir_all(&save);
+}

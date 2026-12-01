@@ -37,6 +37,7 @@ pub enum Sfx {
     Eat,
     Splash,
     Thunder,
+    Explosion,
 }
 
 /// Looping ambient beds.
@@ -51,7 +52,7 @@ pub enum Ambience {
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 30] = [
+    pub const ALL: [Sfx; 31] = [
         Sfx::StepGrass,
         Sfx::StepSand,
         Sfx::StepSnow,
@@ -82,6 +83,7 @@ impl Sfx {
         Sfx::Eat,
         Sfx::Splash,
         Sfx::Thunder,
+        Sfx::Explosion,
     ];
 
     /// How many random variants to generate.
@@ -91,6 +93,7 @@ impl Sfx {
             Sfx::ChopWood | Sfx::HitStone | Sfx::HitFlesh | Sfx::Swing | Sfx::Rustle => 3,
             Sfx::WolfHowl | Sfx::BearGrowl | Sfx::Hurt => 2,
             Sfx::Thunder => 3,
+            Sfx::Explosion => 2,
             _ => 1,
         }
     }
@@ -112,6 +115,14 @@ impl Sfx {
                 });
                 b.mix(&noise(0.25, &mut rng).highpass(800.0).lowpass(|_| 6000.0).envelope(perc(0.002, 0.07)), 0.0, crack_gain);
                 b.normalize(0.9)
+            }
+            Sfx::Explosion => {
+                // A hard crack, a deep boom and a rumbling tail.
+                let len = 3.2;
+                let mut b = brown(len, &mut rng).lowpass(|t| 900.0 * (-t * 2.0).exp() + 120.0).envelope(perc(0.004, 0.9)).gain(2.0);
+                b.mix(&tone(1.2, |t| 55.0 - t * 25.0).envelope(perc(0.003, 0.35)), 0.0, 1.2);
+                b.mix(&noise(0.3, &mut rng).highpass(1200.0).lowpass(|_| 9000.0).envelope(perc(0.001, 0.05)), 0.0, 1.5);
+                b.normalize(0.95)
             }
             Sfx::StepGrass => {
                 let f = r(&mut rng, 1400.0, 2200.0);

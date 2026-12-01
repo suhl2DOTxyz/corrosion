@@ -15,6 +15,7 @@ pub mod container_ui;
 pub mod display;
 pub mod game_state;
 pub mod grass;
+pub mod explosives;
 pub mod environment;
 pub mod hud;
 pub mod icons;
@@ -130,7 +131,7 @@ pub fn run() {
             grass::GrassPlugin,
             audio::AudioPlugin,
         ))
-        .add_plugins((weather::WeatherPlugin, sky::SkyPlugin, water::WaterPlugin, browser::BrowserPlugin, ruins_view::RuinsViewPlugin, trade_ui::TradeUiPlugin, map_ui::MapPlugin))
+        .add_plugins((weather::WeatherPlugin, sky::SkyPlugin, water::WaterPlugin, browser::BrowserPlugin, ruins_view::RuinsViewPlugin, trade_ui::TradeUiPlugin, map_ui::MapPlugin, explosives::ExplosivesPlugin))
         .add_systems(OnEnter(AppState::InGame), spawn_local_player)
         .init_resource::<QuitAfterMenu>()
         .add_systems(OnEnter(AppState::MainMenu), (end_session, quit_if_requested).chain().after(net::NetPlugin::end_connection_set()))

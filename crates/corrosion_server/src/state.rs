@@ -57,6 +57,9 @@ pub struct ServerState {
     pub bag_ready_at: HashMap<DeployableId, f64>,
     /// Arrows and bullets in flight.
     pub projectiles: Vec<crate::combat::LiveProjectile>,
+    /// Thrown explosive charges (flying or stuck, fuse burning).
+    pub charges: Vec<crate::combat::LiveCharge>,
+    pub next_charge: u32,
 }
 
 impl ServerState {
@@ -88,6 +91,8 @@ impl ServerState {
             pending_drops: Vec::new(),
             bag_ready_at: HashMap::new(),
             projectiles: Vec::new(),
+            charges: Vec::new(),
+            next_charge: 0,
             config,
         }
     }

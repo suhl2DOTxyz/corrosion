@@ -104,6 +104,7 @@ impl PlaySfx {
 /// Distance in metres at which a spatial sound is at ~25% volume.
 fn audible_range(s: Sfx) -> f32 {
     match s {
+        Sfx::Explosion => 160.0,
         Sfx::PistolShot => 70.0,
         Sfx::WolfHowl => 90.0,
         Sfx::BearGrowl => 35.0,

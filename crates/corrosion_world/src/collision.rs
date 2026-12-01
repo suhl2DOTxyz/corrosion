@@ -23,6 +23,24 @@ pub enum Shape {
 }
 
 impl Shape {
+    /// Distance from `p` to the closest point of the shape (0 inside it).
+    /// Ramps are treated as their bounding box.
+    pub fn distance_to(&self, p: Vec3) -> f32 {
+        match *self {
+            Shape::Sphere { center, radius } => (p.distance(center) - radius).max(0.0),
+            Shape::Cylinder { base, radius, height } => {
+                let radial = (Vec3::new(p.x - base.x, 0.0, p.z - base.z).length() - radius).max(0.0);
+                let vertical = (base.y - p.y).max(p.y - base.y - height).max(0.0);
+                (radial * radial + vertical * vertical).sqrt()
+            }
+            Shape::Box { center, half, yaw } | Shape::Ramp { center, half, yaw } => {
+                let l = rotate_y(p - center, -yaw);
+                let outside = (l.abs() - half).max(Vec3::ZERO);
+                outside.length()
+            }
+        }
+    }
+
     /// Conservative world-space bounding box.
     pub fn aabb(&self) -> (Vec3, Vec3) {
         match *self {
@@ -406,5 +424,18 @@ mod tests {
         assert!((hit.distance - 10.0).abs() < 0.01);
         assert!(hit.normal.x < 0.0 && hit.normal.y > 0.8);
         assert!(ray_terrain(&Flat, Vec3::new(0.0, 10.0, 0.0), Vec3::Y, 50.0).is_none());
+    }
+
+    #[test]
+    fn distance_to_shapes() {
+        let b = Shape::Box { center: Vec3::new(0.0, 1.0, 0.0), half: Vec3::new(1.5, 1.0, 0.1), yaw: 0.0 };
+        assert!((b.distance_to(Vec3::new(0.0, 1.0, 1.1)) - 1.0).abs() < 1e-4);
+        assert_eq!(b.distance_to(Vec3::new(0.5, 1.5, 0.0)), 0.0);
+        // Rotated a quarter turn, the thin side faces X.
+        let r = Shape::Box { center: Vec3::ZERO, half: Vec3::new(1.5, 1.0, 0.1), yaw: std::f32::consts::FRAC_PI_2 };
+        assert!((r.distance_to(Vec3::new(1.1, 0.0, 0.0)) - 1.0).abs() < 1e-4);
+        let c = Shape::Cylinder { base: Vec3::ZERO, radius: 0.5, height: 2.0 };
+        assert!((c.distance_to(Vec3::new(0.0, 3.0, 0.0)) - 1.0).abs() < 1e-4);
+        assert!((c.distance_to(Vec3::new(1.5, 1.0, 0.0)) - 1.0).abs() < 1e-4);
     }
 }

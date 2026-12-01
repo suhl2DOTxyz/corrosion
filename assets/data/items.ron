@@ -238,4 +238,8 @@
     (id: "tool_cupboard", name: "Tool Cupboard", category: Deployable, stack: 1,
      description: "Place it on your base's floor. Anyone who uses it is authorised to build on, upgrade and open the doors of that building; use it again to remove yourself.",
      icon: (shape: "box", primary: (0.42, 0.3, 0.2), secondary: (0.55, 0.55, 0.58)), deploys: "tool_cupboard"),
+    (id: "explosive_charge", name: "Explosive Charge", category: Weapon, stack: 10,
+     description: "A tin of packed gunpowder with a short fuse. Throw it (left click): it sticks where it lands and explodes 5 seconds later. One destroys a wooden wall, three a stone wall, eight a metal one. Stay clear.",
+     icon: (shape: "jar", primary: (0.3, 0.3, 0.32), secondary: (0.75, 0.15, 0.1)),
+     throwable: (damage: 300.0, radius: 4.0, fuse: 5.0, velocity: 14.0)),
 ]

@@ -15,6 +15,7 @@ pub fn sfx(s: Sfx) -> &'static [&'static [u8]] {
         Sfx::DoorClose => &[include_bytes!("../../../../assets/sounds/sfx/DoorClose_0.ogg"), include_bytes!("../../../../assets/sounds/sfx/DoorClose_1.ogg")],
         Sfx::DoorOpen => &[include_bytes!("../../../../assets/sounds/sfx/DoorOpen_0.ogg"), include_bytes!("../../../../assets/sounds/sfx/DoorOpen_1.ogg")],
         Sfx::Eat => &[include_bytes!("../../../../assets/sounds/sfx/Eat_0.ogg"), include_bytes!("../../../../assets/sounds/sfx/Eat_1.ogg")],
+        Sfx::Explosion => &[include_bytes!("../../../../assets/sounds/sfx/Explosion_0.ogg"), include_bytes!("../../../../assets/sounds/sfx/Explosion_1.ogg")],
         Sfx::HitFlesh => &[include_bytes!("../../../../assets/sounds/sfx/HitFlesh_0.ogg"), include_bytes!("../../../../assets/sounds/sfx/HitFlesh_1.ogg")],
         Sfx::HitStone => &[include_bytes!("../../../../assets/sounds/sfx/HitStone_0.ogg"), include_bytes!("../../../../assets/sounds/sfx/HitStone_1.ogg"), include_bytes!("../../../../assets/sounds/sfx/HitStone_2.ogg")],
         Sfx::Hurt => &[include_bytes!("../../../../assets/sounds/sfx/Hurt_0.ogg"), include_bytes!("../../../../assets/sounds/sfx/Hurt_1.ogg")],

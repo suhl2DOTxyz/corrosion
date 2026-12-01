@@ -66,4 +66,5 @@
     (id: "rain_barrel", output: "rain_barrel", inputs: [("wood", 300), ("rope", 1)], time: 10.0),
     (id: "large_box", output: "large_box", inputs: [("wood", 400), ("metal_fragments", 50)], time: 15.0, station: Workbench),
     (id: "tool_cupboard", output: "tool_cupboard", inputs: [("wood", 500), ("metal_fragments", 25)], time: 10.0),
+    (id: "explosive_charge", output: "explosive_charge", inputs: [("gunpowder", 50), ("metal_fragments", 20), ("cloth", 5)], time: 15.0, station: Workbench, unlock: Research, research: 150),
 ]

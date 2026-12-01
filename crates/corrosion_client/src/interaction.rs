@@ -117,9 +117,10 @@ fn primary_action(
         return;
     }
     let def = local.active_item().map(|s| data.0.items.get(s.item));
-    let interval = match def.and_then(|d| d.ranged.as_ref()) {
-        Some(r) => r.fire_time,
-        None => def.and_then(|d| d.melee.clone()).unwrap_or(BARE_HANDS).swing_time,
+    let interval = match (def.and_then(|d| d.ranged.as_ref()), def.and_then(|d| d.throwable.as_ref())) {
+        (Some(r), _) => r.fire_time,
+        (None, Some(_)) => 1.0,
+        _ => def.and_then(|d| d.melee.clone()).unwrap_or(BARE_HANDS).swing_time,
     };
     let Some((origin, dir)) = camera_ray(&cam) else { return };
     swing.cooldown = interval;

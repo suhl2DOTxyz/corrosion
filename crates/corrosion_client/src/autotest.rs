@@ -736,7 +736,7 @@ fn drive(
                     send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", post.x + 1.5, post.z + 1.5)));
                     send(&mut client, &ClientMessage::Chat("/heal".into()));
                 }
-                if at.timer > 43.5 {
+                if at.timer > 43.5 && at.timer < 52.6 {
                     let to = post + Vec3::Y * 1.4 - (pos + Vec3::Y * 1.65);
                     look.yaw = (-to.x).atan2(-to.z);
                     look.pitch = (to.y / Vec2::new(to.x, to.z).length().max(0.1)).atan();
@@ -767,7 +767,32 @@ fn drive(
             if once(&mut at, 17, 51.7) {
                 next_menu.set(InGameMenu::None);
             }
-            if at.timer > 52.2 {
+            // Throw an explosive charge onto open ground ahead and watch it go off.
+            if once(&mut at, 18, 52.0) {
+                send(&mut client, &ClientMessage::Chat("/give explosive_charge 1".into()));
+            }
+            if once(&mut at, 19, 52.5) {
+                equip_to_hotbar(&mut client, &mut keys, &local, &data, "explosive_charge", 5);
+            }
+            if once(&mut at, 23, 52.6) {
+                // Turn away from the trader so the blast is in view.
+                look.yaw += std::f32::consts::PI;
+            }
+            if once(&mut at, 20, 53.2) {
+                look.pitch = -0.25;
+                let dir = Quat::from_euler(EulerRot::YXZ, look.yaw, look.pitch, 0.0) * Vec3::NEG_Z;
+                let eye = motor.state.position + Vec3::Y * 1.62;
+                send(&mut client, &ClientMessage::Primary { origin: eye, dir });
+            }
+            if once(&mut at, 21, 58.3) {
+                shot(&mut at, "explosion");
+            }
+            if once(&mut at, 22, 59.0) {
+                let exploded = at.sounds.contains_key("Explosion");
+                at.check(exploded, "thrown charge explodes");
+                send(&mut client, &ClientMessage::Chat("/heal".into()));
+            }
+            if at.timer > 59.3 {
                 next_step(&mut at);
             }
         }

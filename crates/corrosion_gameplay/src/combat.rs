@@ -15,6 +15,8 @@ pub enum DamageKind {
     Projectile,
     /// Animal bites and claws.
     Bite,
+    /// Blasts from explosive charges.
+    Explosive,
 }
 
 /// Body region of a hit, from the hit height relative to the feet.
@@ -61,6 +63,7 @@ pub fn character_damage(base: f32, zone: HitZone, protection: f32, kind: DamageK
     let bleed_chance = match kind {
         DamageKind::Melee => 0.25,
         DamageKind::Projectile | DamageKind::Bite => 0.5,
+        DamageKind::Explosive => 0.6,
     };
     let bleeding = if amount >= 12.0 { bleed_chance } else { 0.0 };
     CharacterDamage { amount, bleeding }
@@ -70,12 +73,57 @@ pub fn character_damage(base: f32, zone: HitZone, protection: f32, kind: DamageK
 pub fn structure_multiplier(tier: Tier, kind: DamageKind) -> f32 {
     match (tier, kind) {
         (Tier::Twig, _) => 1.0,
+        // Explosives are what stone and metal are for: 1 charge for wood, 3 for stone, 8 for metal.
+        (Tier::Wood, DamageKind::Explosive) => 1.0,
+        (Tier::Stone, DamageKind::Explosive) => 0.6,
+        (Tier::Metal, DamageKind::Explosive) => 0.45,
         (Tier::Wood, DamageKind::Melee) => 0.25,
         (Tier::Wood, _) => 0.1,
         (Tier::Stone, DamageKind::Melee) => 0.02,
         (Tier::Stone, _) => 0.01,
         (Tier::Metal, DamageKind::Melee) => 0.01,
         (Tier::Metal, _) => 0.005,
+    }
+}
+
+/// Blast damage at `distance` from an explosion: full within 1 m, falling to 0 at `radius`.
+pub fn blast_damage(damage: f32, distance: f32, radius: f32) -> f32 {
+    let t = ((distance - 1.0) / (radius - 1.0).max(0.1)).clamp(0.0, 1.0);
+    damage * (1.0 - t)
+}
+
+/// A thrown explosive charge: flies under gravity, sticks to what it hits and
+/// explodes when its fuse runs out.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Charge {
+    pub position: Vec3,
+    pub velocity: Vec3,
+    pub fuse: f32,
+    pub stuck: bool,
+}
+
+impl Charge {
+    /// Advances the flight by `dt`; `hit(from, dir, len)` returns the distance to the
+    /// first surface along the segment. Returns true when it sticks this step.
+    pub fn step(&mut self, dt: f32, hit: impl Fn(Vec3, Vec3, f32) -> Option<f32>) -> bool {
+        self.fuse -= dt;
+        if self.stuck {
+            return false;
+        }
+        self.velocity.y -= PROJECTILE_GRAVITY * dt;
+        let seg = self.velocity * dt;
+        let len = seg.length();
+        if len > 1e-6
+            && let Some(d) = hit(self.position, seg / len, len)
+        {
+            // Stop just in front of the surface (backing off if it already touches it).
+            self.position += seg / len * (d - 0.06);
+            self.velocity = Vec3::ZERO;
+            self.stuck = true;
+            return true;
+        }
+        self.position += seg;
+        false
     }
 }
 
@@ -173,5 +221,35 @@ mod tests {
             assert!(angle <= 2.01, "angle {angle}");
             assert!((d.length() - 1.0).abs() < 1e-4);
         }
+    }
+
+    #[test]
+    fn charges_needed_per_tier() {
+        let charges = |tier: Tier| (tier.max_health() / (300.0 * structure_multiplier(tier, DamageKind::Explosive))).ceil() as u32;
+        assert_eq!(charges(Tier::Wood), 1);
+        assert_eq!(charges(Tier::Stone), 3);
+        assert_eq!(charges(Tier::Metal), 8);
+        assert_eq!(blast_damage(300.0, 0.5, 4.0), 300.0);
+        assert_eq!(blast_damage(300.0, 4.0, 4.0), 0.0);
+        assert!((blast_damage(300.0, 2.5, 4.0) - 150.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn charges_fly_and_stick_to_walls() {
+        let mut c = Charge { position: Vec3::new(0.0, 1.5, 0.0), velocity: Vec3::new(10.0, 0.0, 0.0), fuse: 5.0, stuck: false };
+        // A wall at x = 3.
+        let wall = |from: Vec3, dir: Vec3, len: f32| {
+            let t = (3.0 - from.x) / dir.x;
+            (dir.x > 0.0 && t >= 0.0 && t <= len).then_some(t)
+        };
+        let mut stuck_at = None;
+        for i in 0..100 {
+            if c.step(1.0 / 30.0, wall) {
+                stuck_at = Some(i);
+            }
+        }
+        assert!(stuck_at.is_some() && c.stuck, "never stuck");
+        assert!((c.position.x - 2.94).abs() < 0.01, "stuck at {:?}", c.position);
+        assert!(c.fuse < 5.0 - 3.0, "fuse did not burn");
     }
 }

@@ -80,6 +80,19 @@ impl MeleeDef {
     }
 }
 
+/// Thrown explosive stats.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ThrowDef {
+    /// Damage at the centre of the blast.
+    pub damage: f32,
+    /// Blast radius in metres.
+    pub radius: f32,
+    /// Seconds from throwing to the explosion.
+    pub fuse: f32,
+    /// Throw speed in m/s.
+    pub velocity: f32,
+}
+
 /// Ranged weapon stats.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RangedDef {
@@ -205,6 +218,9 @@ pub struct ItemDef {
     /// Id of the deployable or building action this item places.
     #[serde(default)]
     pub deploys: Option<String>,
+    /// Thrown with the primary action (explosive charges).
+    #[serde(default)]
+    pub throwable: Option<ThrowDef>,
     /// True if the item has durability (condition) that wears down.
     #[serde(default)]
     pub durable: bool,

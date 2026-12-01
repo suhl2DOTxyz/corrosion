@@ -84,6 +84,8 @@ SOURCES = [
     ("sfx/Splash", 9508, "trim", dict(max=1.6)),
     ("sfx/Thunder", 244053, "trim", dict(max=6.8)),
     ("sfx/Thunder", 399656, "trim", dict(max=6.8)),
+    ("sfx/Explosion", 235968, "trim", dict(max=3.8)),
+    ("sfx/Explosion", 136765, "trim", dict(max=3.8)),
     # Wildlife.
     ("sfx/WolfHowl", 398430, "trim", dict(max=8.0)),
     ("sfx/BearGrowl", 342204, "trim", dict(max=3.3)),

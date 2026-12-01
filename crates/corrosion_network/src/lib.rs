@@ -26,7 +26,7 @@ use renet::{ChannelConfig, ConnectionConfig, SendType};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Changes whenever the wire format changes incompatibly.
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 7;
 /// Netcode protocol id ("CORROSN" + version byte).
 pub const PROTOCOL_ID: u64 = 0x434F_5252_4F53_4E00 | PROTOCOL_VERSION as u64;
 pub const DEFAULT_PORT: u16 = 28_015;
@@ -264,6 +264,12 @@ pub enum ServerMessage {
     Damaged { amount: f32, from: Vec3 },
     /// A projectile was fired (for visuals; the server simulates the real one).
     ProjectileFired { origin: Vec3, velocity: Vec3, gravity_scale: f32, arrow: bool },
+    /// An explosive charge was thrown (clients simulate its flight for visuals).
+    ChargeThrown { id: u32, origin: Vec3, velocity: Vec3 },
+    /// A charge stuck to a surface and is about to blow.
+    ChargeStuck { id: u32, position: Vec3 },
+    /// A charge exploded.
+    Explosion { id: u32, position: Vec3, radius: f32 },
 }
 
 #[derive(Debug)]

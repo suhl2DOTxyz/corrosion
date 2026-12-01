@@ -7,7 +7,7 @@ _Last updated: 2026-12-01 (Phases 1–8 complete; now adding multiplayer feature
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ 182 tests pass (incl. 13 real-UDP client/server integration tests) |
+| `cargo test --workspace` | ✅ 187 tests pass (incl. 14 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
 | `corrosion --autotest DIR` | ✅ all end-to-end checks pass (base, fire, wildlife, weather, ruins, trader, map, biomes); ~53–54 FPS average on integrated graphics |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
@@ -271,9 +271,23 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   clear of ruins and roads (the biome changes had moved it onto a slope, making the base
   step flaky) and heals after the scavenger ruin. Client logs server notices.
 
+### Explosive charges (raiding) ✅
+- `explosive_charge` (workbench, research 150 scrap; 50 gunpowder, 20 metal fragments,
+  5 cloth). Left click throws it (14 m/s); it flies under gravity, sticks to the first
+  surface and explodes after 5 s: 300 damage at the centre, full within 1 m, zero at 4 m.
+- New `DamageKind::Explosive`: one charge destroys a wooden wall, three a stone wall,
+  eight a metal wall (unit test); metal doors resist like metal. Players and animals are
+  only hurt when no terrain, object or structure blocks the line to the blast.
+- Protocol v7: `ChargeThrown`, `ChargeStuck`, `Explosion`. The client shows the tin with a
+  blinking fuse, a flash of light, a fireball, a matte low-poly smoke cloud, a recorded
+  explosion sound (audible to 160 m) and camera shake nearby.
+- Integration test: three charges destroy a stone wall, a player behind the wall takes no
+  damage, the thrower 5 m away is unhurt, an open-air blast hurts a bystander. Autotest
+  throws one and screenshots the blast.
+
 ### Recorded sound effects ✅
 - 27 of the 30 effects and all 6 ambient beds now use recorded CC0 audio (Freesound field
-  recordings and Kenney packs; 69 OGG files, 3.7 MB, compiled into the binary like the
+  recordings and Kenney packs; 71 OGG files, 3.8 MB, compiled into the binary like the
   textures). `Rustle`, `Land` and `HitTick` stay synthesised; the synthesiser remains the
   fallback for any effect without a recording.
 - `tools/sounds/build_sounds.py` rebuilds everything reproducibly: downloads each source,
@@ -335,7 +349,8 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 ## Known issues / limitations
 
-- No explosives yet; raiding stone/metal by melee is deliberately very slow.
+- Explosions are not occluded for building pieces (a charge damages every piece within 4 m,
+  including ones on the other side of a wall); players and animals are protected by walls.
 - Each building piece is its own entity (batched by Bevy); very large bases may need merged meshes.
 - Models are still low-poly (now textured); trees use leaf-textured blobs, not alpha cards.
 - No shoreline foam or underwater caustics yet; reflections show the sky only (not terrain).
@@ -345,10 +360,9 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 ## Next tasks
 
 1. Try an EOS join between two real machines/networks (verified on one machine so far).
-2. Explosives / raiding tools, so stone and metal bases can be raided.
-3. Name tags and held-item models for remote players.
-4. Internet server list (a public master list; the browser has LAN, recent and manual entries today).
-5. Performance pass on an idle machine; merged meshes for very large bases.
+2. Name tags and held-item models for remote players.
+3. Internet server list (a public master list; the browser has LAN, recent and manual entries today).
+4. Performance pass on an idle machine; merged meshes for very large bases.
 
 ## Commands to resume
 

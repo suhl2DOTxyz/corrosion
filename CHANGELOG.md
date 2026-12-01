@@ -6,6 +6,18 @@ this file only records what changed and when.
 
 ## 2026-12-01
 
+- **Explosive charges.** New `explosive_charge` (research-locked workbench recipe): thrown
+  with left click, sticks where it lands and explodes after 5 s (300 damage, 4 m radius).
+  New `DamageKind::Explosive` (1/3/8 charges for wood/stone/metal walls); walls shield
+  players and animals. Protocol v7 (`ChargeThrown`, `ChargeStuck`, `Explosion`).
+  Client: `explosives.rs` (charge, flash, fireball, smoke, camera shake), recorded explosion
+  sound (2 more CC0 files). `Shape::distance_to` in `corrosion_world::collision`.
+  Tests: unit tests for charges and shape distances, integration test
+  `explosive_charges_breach_stone_but_not_through_walls`, autotest throws one.
+  Verified: clippy 0 warnings, 187 tests pass, autotest all checks passed.
+
+### Earlier: recorded sounds
+
 - **Recorded sound effects.** 27 of 30 effects and all 6 ambient loops now use recorded
   CC0 audio (Freesound and Kenney; 69 OGG files, 3.7 MB, embedded in the binary).
   New `tools/sounds/build_sounds.py` (download, CC0 check, cutting, looping, loudness matching),

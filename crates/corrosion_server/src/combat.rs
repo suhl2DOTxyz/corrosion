@@ -5,13 +5,13 @@ use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use bevy_renet::renet::ClientId;
 use corrosion_gameplay::building::PieceId;
-use corrosion_gameplay::combat::{DamageKind, HitZone, Projectile, apply_spread, character_damage, structure_multiplier};
+use corrosion_gameplay::combat::{Charge, DamageKind, HitZone, Projectile, apply_spread, blast_damage, character_damage, structure_multiplier};
 use corrosion_gameplay::deployables::DeployableId;
 use corrosion_gameplay::gathering::{BARE_HANDS, yield_for_damage};
 use corrosion_gameplay::structures::StructureHit;
 use corrosion_gameplay::survival::total_protection;
 use corrosion_items::ItemStack;
-use corrosion_items::def::MeleeDef;
+use corrosion_items::def::{MeleeDef, ThrowDef};
 use corrosion_items::inventory::MAX_CONDITION;
 use corrosion_network::{Channel, ClientMessage, ServerMessage};
 use corrosion_shared::Vec3;
@@ -30,6 +30,85 @@ pub struct LiveProjectile {
     pub projectile: Projectile,
     pub shooter: Entity,
     pub shooter_name: String,
+}
+
+/// A thrown explosive charge.
+pub struct LiveCharge {
+    pub id: u32,
+    pub charge: Charge,
+    pub throw: ThrowDef,
+    pub thrower: Entity,
+    pub thrower_name: String,
+}
+
+/// Distance along a ray to the first solid surface (terrain, objects, structures).
+fn first_surface(state: &ServerState, from: Vec3, dir: Vec3, len: f32) -> Option<f32> {
+    let world = state.with_collision(|c| c.raycast(from, dir, len)).map(|(h, _)| h.distance);
+    let built = state.structures.raycast(from, dir, len).map(|(h, _)| h.distance);
+    match (world, built) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// Everything a blast at `pos` damages. Building pieces and deployables take damage by
+/// distance; players and animals only when nothing solid is between them and the blast.
+#[allow(clippy::too_many_arguments)]
+fn blast_effects(
+    state: &ServerState,
+    lc: &LiveCharge,
+    targets: &[TargetPlayer],
+    animals: &[(Entity, Vec3, f32, f32)],
+    effects: &mut Vec<Effect>,
+) {
+    let (pos, radius, damage) = (lc.charge.position, lc.throw.radius, lc.throw.damage);
+    let mut push = |hit: Hit, point: Vec3, dist: f32| {
+        effects.push(Effect {
+            attacker: Some(lc.thrower),
+            attacker_name: format!("{}'s explosive", lc.thrower_name),
+            hit,
+            point,
+            from: pos,
+            damage: blast_damage(damage, dist, radius),
+            kind: DamageKind::Explosive,
+            melee: None,
+        });
+    };
+    for b in state.buildings.near(pos, radius + 4.0) {
+        for p in &b.pieces {
+            let d = b.piece_shapes(p).iter().map(|s| s.distance_to(pos)).fold(f32::MAX, f32::min);
+            if d < radius {
+                push(Hit::Piece(p.id), pos, d);
+            }
+        }
+    }
+    for d in state.deployables.values() {
+        if let Some(s) = d.shape() {
+            let dist = s.distance_to(pos);
+            if dist < radius {
+                push(Hit::Deployable(d.id), pos, dist);
+            }
+        }
+    }
+    let exposed = |to: Vec3| {
+        let delta = to - pos;
+        let len = delta.length();
+        len < 0.3 || first_surface(state, pos + delta / len * 0.05, delta / len, len - 0.35).is_none()
+    };
+    for (i, t) in targets.iter().enumerate() {
+        let chest = t.position + Vec3::Y * t.height * 0.6;
+        let d = (chest.distance(pos) - 0.4).max(0.0);
+        if !t.dead && d < radius && exposed(chest) {
+            push(Hit::Player(i), chest, d);
+        }
+    }
+    for (e, p, r, h) in animals {
+        let body = *p + Vec3::Y * h * 0.5;
+        let d = (body.distance(pos) - r).max(0.0);
+        if d < radius && exposed(body) {
+            push(Hit::Animal(*e), body, d);
+        }
+    }
 }
 
 /// Snapshot of a potential player target.
@@ -185,6 +264,27 @@ pub fn handle_combat(
                 if origin.distance(eye) > 1.5 || dir == Vec3::ZERO {
                     continue;
                 }
+                // Explosive charges are thrown.
+                if let (Some(_), Some(throw)) = (held, def.as_ref().and_then(|d| d.throwable.clone())) {
+                    if now + 0.05 < cd.next_primary {
+                        continue;
+                    }
+                    cd.next_primary = now + 1.0;
+                    body.swing_until = now + 0.3;
+                    if let Some(s) = inv.inv.hotbar.slots[slot].as_mut() {
+                        s.count -= 1;
+                        if s.count == 0 {
+                            inv.inv.hotbar.slots[slot] = None;
+                        }
+                    }
+                    sync.inventory = true;
+                    state.next_charge += 1;
+                    let id = state.next_charge;
+                    let charge = Charge { position: eye + dir * 0.6, velocity: dir * throw.velocity + body.velocity * 0.5, fuse: throw.fuse, stuck: false };
+                    broadcast(&mut server, Channel::Reliable, &ServerMessage::ChargeThrown { id, origin: charge.position, velocity: charge.velocity });
+                    state.charges.push(LiveCharge { id, charge, throw, thrower: entity, thrower_name: player.name.clone() });
+                    continue;
+                }
                 // Ranged weapons fire projectiles.
                 if let (Some(stack), Some(ranged)) = (held, def.as_ref().and_then(|d| d.ranged.clone())) {
                     if now + 0.05 < cd.next_primary {
@@ -308,6 +408,36 @@ pub fn handle_combat(
     });
     state.projectiles = live;
 
+    // Charges fly, stick and explode.
+    let mut charges = std::mem::take(&mut state.charges);
+    let mut blasts = Vec::new();
+    charges.retain_mut(|lc| {
+        let steps = ((lc.charge.velocity.length() * dt) / 0.5).ceil().max(1.0) as u32;
+        for _ in 0..steps {
+            if lc.charge.step(dt / steps as f32, |from, dir, len| first_surface(&state, from, dir, len)) {
+                broadcast(&mut server, Channel::Reliable, &ServerMessage::ChargeStuck { id: lc.id, position: lc.charge.position });
+            }
+        }
+        // Never fall through the ground.
+        let ground = state.generator.ground_height(lc.charge.position.x, lc.charge.position.z);
+        if !lc.charge.stuck && lc.charge.position.y < ground {
+            lc.charge.position.y = ground + 0.05;
+            lc.charge.stuck = true;
+            broadcast(&mut server, Channel::Reliable, &ServerMessage::ChargeStuck { id: lc.id, position: lc.charge.position });
+        }
+        if lc.charge.fuse <= 0.0 {
+            blasts.push((lc.id, lc.charge, lc.throw.clone(), lc.thrower, lc.thrower_name.clone()));
+            return false;
+        }
+        true
+    });
+    state.charges = charges;
+    for (id, charge, throw, thrower, thrower_name) in blasts {
+        let lc = LiveCharge { id, charge, throw, thrower, thrower_name };
+        blast_effects(&state, &lc, &targets, &animal_list, &mut effects);
+        broadcast(&mut server, Channel::Reliable, &ServerMessage::Explosion { id, position: charge.position, radius: lc.throw.radius });
+    }
+
     // Apply effects.
     for fx in effects {
         let mut confirm: Option<bool> = None;
@@ -373,7 +503,15 @@ pub fn handle_combat(
                 if d.kind.indestructible() {
                     continue;
                 }
-                d.health -= fx.damage * if d.kind.is_door() { structure_multiplier(corrosion_gameplay::building::Tier::Wood, fx.kind) } else { 0.6 };
+                use corrosion_gameplay::building::Tier;
+                use corrosion_gameplay::deployables::DeployableKind;
+                let mult = match (d.kind, fx.kind) {
+                    (DeployableKind::MetalDoor, DamageKind::Explosive) => structure_multiplier(Tier::Metal, fx.kind),
+                    (k, _) if k.is_door() => structure_multiplier(Tier::Wood, fx.kind),
+                    (_, DamageKind::Explosive) => 1.0,
+                    _ => 0.6,
+                };
+                d.health -= fx.damage * mult;
                 if d.health <= 0.0 {
                     remove_deployable_pub(&mut state, &mut server, id);
                 }

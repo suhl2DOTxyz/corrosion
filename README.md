@@ -24,7 +24,7 @@ headless dedicated server.
   per chunk into single draw calls with 3 LODs, and collidable
 - Server-authoritative gathering (trees, stone, metal and sulfur ore, hemp, berries)
   with tool tiers, durability and respawning resource nodes
-- Data-driven items (62) and recipes ([`assets/data`](assets/data)); inventory with
+- Data-driven items (63) and recipes ([`assets/data`](assets/data)); inventory with
   stacking, splitting, drag & drop, equipment slots, hotbar; crafting queue with cancel/refund
 - Survival: health, food, water, stamina, body temperature (clothing insulation,
   wetness, day/night), bleeding, starvation, fall damage, death and respawn
@@ -37,6 +37,8 @@ headless dedicated server.
 - Island map (M) showing roads, ruins, trading posts and where you are
 - Research: study found items at a research table with scrap to learn advanced recipes
   (crossbow, pipe shotgun, scrap pistol, armour, metal doors)
+- Raiding: thrown explosive charges stick to walls and blow after 5 s (1 for wood,
+  3 for stone, 8 for metal); walls shield the people behind them
 - Shared bases: a tool cupboard on your floor lets friends authorise themselves to build,
   upgrade and open the doors of that building
 - First-person controller: walk, sprint, crouch, jump, swim, slopes, steps
