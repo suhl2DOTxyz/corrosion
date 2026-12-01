@@ -33,6 +33,9 @@ pub struct ServerConfig {
     /// Enables /tp, /give, /time and /heal chat commands for everyone.
     /// Intended for single player and private test servers.
     pub allow_cheats: bool,
+    /// Master servers ("host:port") to announce this server to, so it appears in
+    /// the internet server list. Empty (the default) keeps the server unlisted.
+    pub master_servers: Vec<String>,
 }
 
 impl Default for ServerConfig {
@@ -53,6 +56,7 @@ impl Default for ServerConfig {
             gather_rate: 1.0,
             data_dir: None,
             allow_cheats: false,
+            master_servers: Vec::new(),
         }
     }
 }

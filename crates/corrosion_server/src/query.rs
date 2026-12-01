@@ -15,6 +15,8 @@ const MAX_ANSWERS_PER_SEC: f32 = 200.0;
 pub struct QuerySocket {
     socket: UdpSocket,
     budget: f32,
+    /// Seconds until the next heartbeat to the master servers.
+    heartbeat_in: f32,
 }
 
 impl QuerySocket {
@@ -31,7 +33,7 @@ impl QuerySocket {
     }
 
     pub fn new(socket: UdpSocket) -> Self {
-        Self { socket, budget: MAX_ANSWERS_PER_SEC }
+        Self { socket, budget: MAX_ANSWERS_PER_SEC, heartbeat_in: 1.0 }
     }
 }
 
@@ -57,6 +59,28 @@ pub fn server_info(state: &ServerState) -> ServerInfo {
 pub fn answer_queries(time: Res<Time>, state: Res<ServerState>, socket: Option<ResMut<QuerySocket>>) {
     let Some(mut q) = socket else { return };
     q.budget = (q.budget + time.delta_secs() * MAX_ANSWERS_PER_SEC).min(MAX_ANSWERS_PER_SEC);
+    // Announce ourselves to the master servers from the query socket: the master
+    // verifies us by querying this very port.
+    q.heartbeat_in -= time.delta_secs();
+    if q.heartbeat_in <= 0.0 && !state.config.master_servers.is_empty() {
+        q.heartbeat_in = corrosion_network::master::HEARTBEAT_SECS as f32;
+        if let Ok(socket) = q.socket.try_clone() {
+            let masters = state.config.master_servers.clone();
+            let packet = corrosion_network::master::heartbeat(state.config.port);
+            // DNS lookups can block, so resolve off the main thread.
+            std::thread::spawn(move || {
+                for m in masters {
+                    let with_port = if m.contains(':') { m.clone() } else { format!("{m}:{}", corrosion_network::master::DEFAULT_MASTER_PORT) };
+                    match std::net::ToSocketAddrs::to_socket_addrs(&with_port).map(|mut it| it.next()) {
+                        Ok(Some(addr)) => {
+                            let _ = socket.send_to(&packet, addr);
+                        }
+                        _ => warn!("Master server {m}: cannot resolve"),
+                    }
+                }
+            });
+        }
+    }
     let mut buf = [0u8; 512];
     let mut info = None;
     while let Ok((n, from)) = q.socket.recv_from(&mut buf) {

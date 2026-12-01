@@ -194,6 +194,7 @@ pub struct EntityState {
     pub held: Option<ItemId>,
 }
 
+pub mod master;
 pub mod query;
 
 pub mod anim {

@@ -169,6 +169,15 @@ impl Default for PlayerSettings {
     }
 }
 
+/// Server browser.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct BrowserSettings {
+    /// Master servers ("host:port") whose internet server lists are shown in the
+    /// browser. Empty by default: CORROSION has no official master server.
+    pub master_servers: Vec<String>,
+}
+
 /// All client-side settings.
 #[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -179,6 +188,7 @@ pub struct ClientSettings {
     pub controls: ControlSettings,
     pub player: PlayerSettings,
     pub hosting: HostingSettings,
+    pub browser: BrowserSettings,
 }
 
 impl ClientSettings {

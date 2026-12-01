@@ -235,6 +235,21 @@ Press **Enter** to chat. Single player enables the admin commands `/tp x z`,
 `/give item [count]`, `/time hour`, `/weather clear|cloudy|overcast|rain|storm|fog|auto` and `/heal` (press `/` to start one). On a
 dedicated server they are available when `allow_cheats = true`.
 
+### Internet server list (master server)
+
+CORROSION has no official master server, but anyone can run one:
+
+```sh
+cargo run --release -p corrosion_server --bin corrosion-master   # UDP 28100
+```
+
+Servers that should appear in the list add `master_servers = ["master-host:28100"]` to
+`server.toml` and send a heartbeat every 2 minutes. The master lists a server only after
+querying it back on its own info port (UDP `port + 1`, so open that too), and drops it
+5½ minutes after its last heartbeat. Players add the same address under `[browser]
+master_servers` in `client.toml`; those servers then show up under **Connect to server**
+next to LAN and recently played ones.
+
 ## Configuration
 
 Default settings live in [`config/client.toml`](config/client.toml). Your own

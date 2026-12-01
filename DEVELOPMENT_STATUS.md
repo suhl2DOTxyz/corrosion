@@ -7,7 +7,7 @@ _Last updated: 2026-12-01 (Phases 1–8 complete; now adding multiplayer feature
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ 187 tests pass (incl. 14 real-UDP client/server integration tests) |
+| `cargo test --workspace` | ✅ 190 tests pass (incl. 15 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
 | `corrosion --autotest DIR` | ✅ all end-to-end checks pass (base, fire, wildlife, weather, ruins, trader, map, biomes); ~53–54 FPS average on integrated graphics |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
@@ -271,6 +271,20 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   clear of ruins and roads (the biome changes had moved it onto a slope, making the base
   step flaky) and heals after the scavenger ruin. Client logs server notices.
 
+### Internet server list (master server) ✅
+- New `corrosion-master` binary (`corrosion_server::master`, protocol in
+  `corrosion_network::master`): dedicated servers with `master_servers` set send a heartbeat
+  every 120 s from their query socket; the master lists a server only after it answers an
+  info query from the same IP, and drops it 330 s after the last verified heartbeat.
+- Abuse limits: every request is padded to 96 bytes, replies stay under 3× that (list pages
+  of 12 addresses), at most 4 verification queries per IP per 10 s, 500 replies/s overall.
+- Client: `[browser] master_servers` in `client.toml`; listed servers are queried for info
+  and ping alongside LAN and recent servers.
+- Fixed: embedded servers (single player, tests) reported the configured port instead of the
+  port actually bound in their browser info.
+- Integration test: a spoofed heartbeat is not listed; a real server is listed and answers.
+  Not yet tried over the real internet (no public master is running).
+
 ### Other players: name tags and held items ✅
 - Names float above other players within 28 m when nothing (terrain, trees, walls) is in
   the way (line of sight re-checked 4×/s), fading out with distance; hidden when dead.
@@ -368,7 +382,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 ## Next tasks
 
 1. Try an EOS join between two real machines/networks (verified on one machine so far).
-2. Internet server list (a public master list; the browser has LAN, recent and manual entries today).
+2. Decide whether to host a public master server (`corrosion-master` exists; no official one runs).
 3. Performance pass on an idle machine; merged meshes for very large bases.
 
 ## Commands to resume

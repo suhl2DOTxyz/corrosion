@@ -32,3 +32,6 @@ name = "Survivor"
 [hosting]
 allow_friends = false       # host your single-player world so friends can join
 port = 28015                # UDP port (forward it, or tunnel it with playit.gg)
+
+[browser]
+master_servers = []         # e.g. ["master.example.org:28100"]: shows that internet server list

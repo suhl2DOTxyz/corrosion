@@ -34,7 +34,7 @@ Cargo workspace: root package `corrosion` (game binary, `src/main.rs`) plus `cra
 | `corrosion_gameplay` | Shared rules: movement, survival, building, AI, loot, trade, weather | shared, world, items |
 | `corrosion_network` | Protocol messages, server info query | shared, world, items, gameplay |
 | `corrosion_eos` | Optional EOS support (runtime-loaded SDK, P2P tunnel) | none |
-| `corrosion_server` | Authoritative server (headless Bevy); binary `corrosion-server` | shared, world, items, gameplay, network, eos |
+| `corrosion_server` | Authoritative server (headless Bevy); binaries `corrosion-server` and `corrosion-master` (server list) | shared, world, items, gameplay, network, eos |
 | `corrosion_client` | Rendering, UI, audio; embeds the server for single player | all of the above |
 
 Other folders: `assets/` (data, textures, sounds, icon), `config/` (example `client.toml`,

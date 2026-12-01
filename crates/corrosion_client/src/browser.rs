@@ -50,6 +50,8 @@ pub struct ServerBrowser {
     pub entries: Vec<BrowserEntry>,
     /// Recently played servers: typed address -> resolved address (filled in the background).
     recent: Arc<Mutex<Vec<(String, Option<SocketAddr>)>>>,
+    /// Servers listed by the configured master servers (filled in the background).
+    internet: Arc<Mutex<Vec<SocketAddr>>>,
     /// Outstanding queries: nonce -> (sent at, typed address if a recent server).
     pending: HashMap<u64, Instant>,
     nonce: u64,
@@ -91,7 +93,7 @@ pub fn add_recent(address: &str) {
     }
 }
 
-fn start_browsing(mut browser: ResMut<ServerBrowser>) {
+fn start_browsing(mut browser: ResMut<ServerBrowser>, settings: Res<crate::settings::ClientSettings>) {
     browser.entries.clear();
     browser.shown.clear();
     browser.timer = 0.0;
@@ -105,6 +107,31 @@ fn start_browsing(mut browser: ResMut<ServerBrowser>) {
             .map_err(|e| warn!("Server browser disabled: {e}"))
             .ok();
     }
+    // Download the internet server lists off the main thread.
+    let internet = Arc::clone(&browser.internet);
+    let masters = settings.browser.master_servers.clone();
+    std::thread::spawn(move || {
+        let mut all = Vec::new();
+        for m in masters {
+            let with_port = if m.contains(':') { m.clone() } else { format!("{m}:{}", corrosion_network::master::DEFAULT_MASTER_PORT) };
+            let Some(addr) = with_port.to_socket_addrs().ok().and_then(|mut it| it.next()) else {
+                warn!("Master server {m}: cannot resolve");
+                continue;
+            };
+            match corrosion_network::master::fetch_list(addr, std::time::Duration::from_secs(3)) {
+                Ok(list) => {
+                    info!("Master server {m}: {} servers", list.len());
+                    all.extend(list);
+                }
+                Err(e) => warn!("{e}"),
+            }
+        }
+        all.sort();
+        all.dedup();
+        if let Ok(mut l) = internet.lock() {
+            *l = all;
+        }
+    });
     // Resolve recent servers off the main thread (DNS can be slow).
     let list = Arc::clone(&browser.recent);
     std::thread::spawn(move || {
@@ -140,6 +167,11 @@ fn scan(time: Res<Time>, mut browser: ResMut<ServerBrowser>) {
                 if let Some(a) = addr {
                     let _ = socket.send_to(&req, query_addr(*a));
                 }
+            }
+        }
+        if let Ok(list) = b.internet.lock() {
+            for a in list.iter() {
+                let _ = socket.send_to(&req, query_addr(*a));
             }
         }
     }

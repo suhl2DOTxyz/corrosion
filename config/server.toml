@@ -15,4 +15,5 @@ day_length_secs = 2700.0     # real seconds per in-game day
 pvp = true
 gather_rate = 1.0            # multiplier on gathered resources
 allow_cheats = false         # /tp /give /time /heal for everyone (testing only)
+master_servers = []          # e.g. ["master.example.org:28100"] to appear in the internet server list
 # data_dir = "mods/my_mod"   # optional items.ron / recipes.ron overrides

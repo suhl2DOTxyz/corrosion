@@ -6,6 +6,15 @@ this file only records what changed and when.
 
 ## 2026-12-01
 
+- **Internet server list.** New `corrosion-master` binary and `corrosion_network::master`
+  protocol (heartbeats verified by querying the server back; padded requests, small replies,
+  per-IP limits). `server.toml` `master_servers`, `client.toml` `[browser] master_servers`.
+  Fixed embedded servers reporting the configured instead of the bound port.
+  New integration test `master_server_lists_only_verified_servers`; README section.
+  HANDOFF-PROMPT.md crate table mentions the new binary.
+
+### Earlier: name tags
+
 - **Name tags and held items for other players.** New `crates/corrosion_client/src/nametags.rs`
   (tags within 28 m, hidden behind terrain/trees/walls); `remote.rs` draws the held item in
   the right hand; `viewmodel::HeldMeshes` is now a shared resource. Autotest checks both

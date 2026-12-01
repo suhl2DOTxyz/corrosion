@@ -1007,3 +1007,47 @@ fn explosive_charges_breach_stone_but_not_through_walls() {
     drop(server);
     let _ = std::fs::remove_dir_all(&save);
 }
+
+#[test]
+fn master_server_lists_only_verified_servers() {
+    use corrosion_network::master::{fetch_list, heartbeat};
+    use corrosion_network::query::query_blocking;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let mut master = corrosion_server::master::Master::bind("127.0.0.1:0".parse().unwrap()).expect("master binds");
+    let master_addr = master.local_addr();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&stop);
+    let thread = std::thread::spawn(move || master.run(&flag));
+
+    // A heartbeat for a port where no server answers is never listed.
+    let liar = UdpSocket::bind("127.0.0.1:0").unwrap();
+    liar.send_to(&heartbeat(9), master_addr).unwrap();
+
+    let save = temp_save("master");
+    let mut cfg = config(save.clone());
+    cfg.name = "Listed Server".into();
+    cfg.master_servers = vec![master_addr.to_string()];
+    let server = EmbeddedServer::start(cfg).expect("server starts");
+
+    // The first heartbeat goes out about a second after start.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut listed = Vec::new();
+    while Instant::now() < deadline {
+        listed = fetch_list(master_addr, Duration::from_secs(1)).unwrap_or_default();
+        if !listed.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    assert_eq!(listed, vec![server.addr], "master list");
+    let (info, _) = query_blocking(listed[0], Duration::from_secs(2)).expect("listed server answers");
+    assert_eq!(info.name, "Listed Server");
+    assert_eq!(info.port, server.addr.port());
+
+    stop.store(true, Ordering::Relaxed);
+    thread.join().unwrap();
+    drop(server);
+    let _ = std::fs::remove_dir_all(&save);
+}

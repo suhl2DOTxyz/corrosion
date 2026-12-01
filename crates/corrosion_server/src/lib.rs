@@ -9,6 +9,7 @@ pub mod animals;
 pub mod combat;
 pub mod config;
 pub mod net;
+pub mod master;
 pub mod persistence;
 pub mod players;
 pub mod query;
@@ -201,8 +202,10 @@ impl EmbeddedServer {
         Ok(s)
     }
 
-    fn start_on(config: ServerConfig, socket: UdpSocket, query: Option<UdpSocket>) -> Result<Self, String> {
+    fn start_on(mut config: ServerConfig, socket: UdpSocket, query: Option<UdpSocket>) -> Result<Self, String> {
         let addr = socket.local_addr().map_err(|e| e.to_string())?;
+        // Report the port actually bound (browser entries and master heartbeats use it).
+        config.port = addr.port();
         let state = load_state(config)?;
         let shutdown = ShutdownSignal(Arc::new(AtomicBool::new(false)));
         let signal = shutdown.clone();
