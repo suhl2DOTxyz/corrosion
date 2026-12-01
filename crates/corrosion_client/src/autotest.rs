@@ -362,6 +362,11 @@ struct Autotest {
     failures: Vec<String>,
     dropped_item_pose: Option<(NetId, f32, f32, Quat)>,
     rock_last_hit_before: Option<(f32, f64)>,
+    berries_before_harvest: u32,
+    seeds_before_harvest: u32,
+    farm_respawn_pending: bool,
+    farm_heal_at: f32,
+    farm_harvest_finish_at: Option<f32>,
 }
 
 impl Autotest {
@@ -410,14 +415,19 @@ fn flat_clear_build_site(world: &GameWorld, x: f32, z: f32) -> bool {
 
 fn clear_build_site(world: &GameWorld, x: f32, z: f32) -> bool {
     let ground = world.generator.ground_height(x, z);
-    let min = Vec3::new(x - 5.0, ground - 1.0, z - 5.0);
-    let max = Vec3::new(x + 5.0, ground + 12.0, z + 5.0);
+    let center = Vec3::new(x, ground + 0.2, z);
+    let half = Vec3::new(corrosion_gameplay::building::CELL * 0.5 - 0.05, 0.6, corrosion_gameplay::building::CELL * 0.5 - 0.05);
+    let yaw = -std::f32::consts::FRAC_PI_4;
+    let radius = half.length();
     let mut blocked = false;
-    world.objects.for_each_in(min, max, |object| {
-        if let Some(shape) = object.collider() {
-            let (a, b) = shape.aabb();
-            blocked |= a.x <= max.x && b.x >= min.x && a.z <= max.z && b.z >= min.z && a.y <= max.y && b.y >= min.y;
-        }
+    world.objects.for_each_in(center - Vec3::splat(radius), center + Vec3::splat(radius), |object| {
+        let Some(shape) = object.collider() else { return };
+        let (base, object_radius, height) = match shape {
+            corrosion_world::collision::Shape::Cylinder { base, radius, height } => (base, radius, height),
+            corrosion_world::collision::Shape::Sphere { center, radius } => (center - Vec3::Y * radius, radius * 0.8, radius * 2.0),
+            _ => return,
+        };
+        blocked |= corrosion_gameplay::structures::cylinder_overlaps_box(base, object_radius, height, center, half, yaw);
     });
     !blocked
 }
@@ -901,8 +911,11 @@ fn drive(
                 shot(&mut at, "berry_planter");
                 if std::env::var_os("CORROSION_AUTOTEST_FARMING_ONLY").is_some() {
                     if at.failures.is_empty() {
-                        info!("AUTOTEST RESULT: farming-only checks passed");
-                        exit.write(AppExit::Success);
+                        at.step = 101;
+                        at.timer = 0.0;
+                        at.done = 0;
+                        info!("AUTOTEST: beginning rain-fed crop growth/harvest verification");
+                        return;
                     } else {
                         error!("AUTOTEST RESULT: {} farming-only check(s) failed: {:?}", at.failures.len(), at.failures);
                         exit.write(AppExit::error());
@@ -910,6 +923,86 @@ fn drive(
                     return;
                 }
                 next_step(&mut at);
+            }
+        }
+        101 => {
+            if at.timer >= 0.3 && local.dead.is_some() && !at.farm_respawn_pending {
+                at.farm_respawn_pending = true;
+                send(&mut client, &ClientMessage::Respawn { bag: None });
+            }
+            if at.farm_respawn_pending && local.dead.is_none() {
+                at.farm_respawn_pending = false;
+                if let Some(planter) = structures.deployables.values().find(|d| d.kind == DeployableKind::PlanterBox) {
+                    send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", planter.position.x + 1.4, planter.position.z)));
+                }
+                send(&mut client, &ClientMessage::Chat("/heal".into()));
+            }
+            if at.timer >= 0.8 && local.dead.is_none() && at.done & 1 == 0 {
+                at.done |= 1;
+                send(&mut client, &ClientMessage::Chat("/weather rain".into()));
+                send(&mut client, &ClientMessage::Chat("/time 12".into()));
+                send(&mut client, &ClientMessage::Chat("/heal".into()));
+            }
+            let Some(planter) = structures.deployables.values().find(|d| d.kind == DeployableKind::PlanterBox) else { return };
+            if at.done & (1 << 4) != 0 {
+                let berries = count("red_berries");
+                let seeds = count("berry_seed");
+                if at.farm_harvest_finish_at.is_none()
+                    && berries >= at.berries_before_harvest + 6
+                    && seeds >= at.seeds_before_harvest + 2
+                {
+                    at.check(true, "harvest yields berries and replacement seeds");
+                    shot(&mut at, "berry_harvest");
+                    at.farm_harvest_finish_at = Some(at.timer);
+                }
+                if at.farm_harvest_finish_at.is_none() && at.timer > corrosion_gameplay::deployables::BERRY_GROWTH_SECS + 15.0 {
+                    at.check(false, "harvest yields berries and replacement seeds");
+                    error!("AUTOTEST crop rewards: berries {berries}/{}, seeds {seeds}/{}", at.berries_before_harvest + 6, at.seeds_before_harvest + 2);
+                    exit.write(AppExit::error());
+                    return;
+                }
+            }
+            if let Some(finished_at) = at.farm_harvest_finish_at {
+                if at.timer - finished_at >= 0.6 {
+                    info!("AUTOTEST RESULT: rain-fed crop growth and harvest passed in {:.1}s", at.timer);
+                    exit.write(AppExit::Success);
+                }
+                return;
+            }
+            let Some(crop) = planter.crop else {
+                if at.timer > 5.0 && at.done & (1 << 4) == 0 {
+                    at.check(false, "planted crop survives into rain-growth phase");
+                    exit.write(AppExit::error());
+                }
+                return;
+            };
+            let target = planter.position + Vec3::Y * 0.7;
+            let to = target - (motor.state.position + Vec3::Y * 1.65);
+            look.yaw = (-to.x).atan2(-to.z);
+            look.pitch = (to.y / Vec2::new(to.x, to.z).length().max(0.1)).atan();
+            if at.timer >= 42.0 && crop.stage() >= 1 && at.done & (1 << 1) == 0 {
+                at.done |= 1 << 1;
+                at.check(true, "rain-fed crop reaches first growth stage");
+                shot(&mut at, "berry_growth_stage_1");
+            }
+            if at.timer >= 82.0 && crop.stage() >= 2 && at.done & (1 << 2) == 0 {
+                at.done |= 1 << 2;
+                at.check(true, "rain-fed crop reaches second growth stage");
+                shot(&mut at, "berry_growth_stage_2");
+            }
+            if crop.ready() && local.dead.is_none() && at.done & (1 << 3) == 0 {
+                at.done |= 1 << 3;
+                at.check(true, "rain-fed crop reaches harvest stage");
+                shot(&mut at, "berry_ripe");
+                at.berries_before_harvest = count("red_berries");
+                at.seeds_before_harvest = count("berry_seed");
+                send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", planter.position.x + 1.4, planter.position.z)));
+                send(&mut client, &ClientMessage::UseDeployable { id: planter.id });
+                at.done |= 1 << 4;
+            }
+            if local.dead.is_none() && at.timer - at.farm_heal_at >= 20.0 {
+                at.farm_heal_at = at.timer;
+                send(&mut client, &ClientMessage::Chat("/heal".into()));
             }
         }
         // Light the campfire: open it, add wood, light.

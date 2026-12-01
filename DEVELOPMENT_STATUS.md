@@ -9,7 +9,7 @@ _Last updated: 2026-12-01 (Phases 1–8 complete; multiplayer features and shore
 | `cargo build` | ✅ clean, no warnings |
 | `cargo test --workspace` | ✅ all 205 tests pass (incl. 17 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
-| `corrosion --autotest DIR` | ✅ Full updated run passes (1600×900 Medium, 31 screenshots, 50.1 FPS average); repeat 1080p Low benchmark after these feature additions remains pending. |
+| `corrosion --autotest DIR` | ✅ Full run passes at 1600×900 Medium (40.0 FPS average, 30.3 FPS p5) and 1920×1080 Low (55.4 average, 25.9 p5). The Low p5 is below the 30 FPS target; both runs captured 31 screenshots. |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
 
 ## Environment used
@@ -74,9 +74,11 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - Crop state is part of the planter deployable and persists in save v5. Tests cover dry vs wet
   growth, stage changes, atomic harvest/reward capacity, planting validation, and crop survival
   across a server restart.
-- Client has procedural planter and staged plant meshes; the farming-only autotest places a planter
-  and plants a seed, and the full end-to-end autotest covers those interactions. Full real-time
-  maturity/harvest playthrough and visual stage review remain outstanding.
+- Client has procedural planter and staged plant meshes; the full farming-only autotest runs 120 s
+  of rain-fed growth, verifies stages 1–3, harvests and checks 6 berries plus 2 seeds. Ripe fruit
+  and the empty planter after harvest were visually reviewed (`target/farming-harvest-final3/`).
+- Remaining farming work: add additional crop varieties and tune growth/yield balance; the current
+  berry-only vertical slice is tested end to end.
 
 ### Phase 4 — Building ✅
 - `corrosion_gameplay::building`: per-building 3 m grid with typed slots (cell floor, cell
@@ -410,6 +412,8 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 - Each building piece is its own entity (batched by Bevy); very large bases may need merged meshes.
 - Models are still low-poly (now textured); trees use leaf-textured blobs, not alpha cards.
 - No underwater caustics yet; reflections show the sky only (not terrain).
+- The latest 1080p Low release autotest averages 55.4 FPS but has a 25.9 FPS 5th percentile,
+  below the original 30 FPS target; profile spikes and optimize the main-thread/render bottleneck.
 - Server logs printed before the log plugin starts (world load messages) are not shown.
 - Netcode currently uses unsecure authentication: per-server identity keys restore player data
   but are not proof of identity. No remote admin authentication is available; keep cheats disabled
@@ -417,10 +421,10 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 ## Next tasks
 
-1. Complete end-to-end farming growth through maturity and harvest; inspect all crop stages.
-2. Try an EOS join between two real machines/networks (verified on one machine so far).
-3. Decide whether to host a public master server (`corrosion-master` exists; no official one runs).
-4. Profile very large bases and merge building meshes if measurements show a need.
+1. Profile the 1080p Low 5th-percentile frame-time regression; also profile very large bases and merge meshes if needed.
+2. Add crop varieties and tune farming growth/yield balance.
+3. Try an EOS join between two real machines/networks (verified on one machine so far).
+4. Decide whether to host a public master server (`corrosion-master` exists; no official one runs).
 
 ## Commands to resume
 

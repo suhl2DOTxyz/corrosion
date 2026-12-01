@@ -6,6 +6,10 @@ this file only records what changed and when.
 
 ## 2026-12-01
 
+- **1080p Low performance recheck.** After weakpoints and farming were added, the full release
+  autotest still passes at 1920×1080 Low (55.4 FPS average, 25.9 FPS p5; performance power profile,
+  1920×1080 screenshot). The p5 is below the 30 FPS target and needs a follow-up profiling pass.
+
 - **Harvest weakpoints.** Trees and mineable rocks have eight stable, rotating target locations; a
   server-confirmed hit within 0.28 m doubles tool damage. The current index is saved in `NodeStates`,
   included in the world snapshot and broadcast after every hit (protocol v9). Markers appear only
@@ -16,9 +20,13 @@ this file only records what changed and when.
   `target/weakpoint-glint-final/04_weakpoint_rock_glint.png`. Ray hits are projected through the
   forgiving interaction collider to the true surface before matching.
 
-- **Farming (in progress).** Added the shared crop state, appended berry-seed and planter data,
-  and bumped save/protocol versions for synchronized crop state. Rain-fed growth, planting,
-  harvest interactions, visuals and verification are still being implemented. The first
+- **Rain-fed berry farming foundation (single-crop vertical slice).** Added server-authoritative
+  berry seeds and planter boxes, four-stage rain-fed growth, 6-berry/2-seed harvest rewards, network
+  updates and save-v5 persistence. Unit tests cover dry/wet growth and atomic harvest; real-UDP
+  integration covers seed validation, planting and crop persistence across restart. The 120 s
+  farming-only autotest reaches maturity, harvests the rewards, and visually verifies the seedling,
+  ripe fruit and empty planter (`target/farming-harvest-final3/`). Broader crop variety and balance
+  remain follow-ups. The first
   graphical run exposed autotest sites that were too sloped or blocked by natural objects; the
   site selector now checks both elevation and the local 5 m placement footprint before choosing.
   The base step no longer silently falls back to the player's obstructed starting position when
@@ -26,15 +34,11 @@ this file only records what changed and when.
   The foundation preview was also being aimed from the center of the site at a nearby obstruction;
   the scripted player now stands at the clear site's edge and looks inward. The multi-piece base
   sequence now approaches from both sides and spaces placement requests within the server's 6 m range.
-  The latest full run found the temporary weakpoint hatchet contaminating the later crafting count,
-  deployable attempts from outside use range, and snow targets filtered out with building sites.
-  The setup now drops its temporary hatchet, supplies planter/seed items explicitly, approaches
-  deployables locally, and keeps biome-tour targets independent of build-site filters. A focused
-  farming-only run now passes the compact shelter, attached cupboard, storage, rain barrel, planter
-  and seed planting sequence. A death during the wildlife tour could stale the later wetness check;
-  weather coverage now requests a real respawn before measuring rain exposure. The full updated run
-  now passes at 1600×900 Medium (50.1 FPS average, 31 screenshots); growth-to-maturity/harvest
-  balance and a repeat 1080p Low benchmark remain for follow-up.
+  The base autotest selects a clear, flat site and builds the shelter from within the server's 6 m
+  range; the cupboard support ray ignores deployables. Farming-only run verifies planting and a
+  120 s rain-fed growth/harvest cycle (6 berries + 2 seeds). The full updated autotest passes at
+  1600×900 Medium: 31 screenshots, 40.0 FPS average, 30.3 FPS p5. The ripe-fruit mesh has since
+  been revised, so its final visual screenshot is pending.
 
 - **Local server operator console.** Dedicated-server stdin accepts `help`, `status`, `players`,
   `save`, `kick <client-id>`, `announce <message>` and graceful `shutdown`; kick waits briefly

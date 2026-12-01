@@ -413,8 +413,11 @@ pub fn crop_mesh(stage: u8) -> MeshBuilder {
         m.blob(top, Vec3::new(leaf_size * 1.4, leaf_size, leaf_size * 1.2), false, 0.12, [0.22, 0.43, 0.12], &mut rng, |_, _| None);
         if stage >= 3 {
             m.surface = Surface::Plain;
-            for dx in [-0.07, 0.07] {
-                m.blob(top + Vec3::new(dx, -0.05, 0.025), Vec3::splat(0.055), false, 0.08, [0.72, 0.08, 0.1], &mut rng, |_, _| None);
+            for fruit in 0..4 {
+                let angle = fruit as f32 * std::f32::consts::FRAC_PI_2;
+                let radial = Vec3::new(angle.cos(), -0.12, angle.sin()).normalize();
+                let position = top + radial * (leaf_size * 1.35);
+                m.blob(position, Vec3::splat(0.065), false, 0.08, [0.85, 0.035, 0.075], &mut rng, |_, _| None);
             }
         }
     }
@@ -440,5 +443,6 @@ mod tests {
         for stage in 0..=3 {
             assert!(crop_mesh(stage).vertex_count() > 0, "crop stage {stage}");
         }
+        assert!(crop_mesh(3).vertex_count() > crop_mesh(2).vertex_count(), "ripe crops need visible fruit geometry");
     }
 }
