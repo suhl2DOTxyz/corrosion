@@ -6,6 +6,15 @@ this file only records what changed and when.
 
 ## 2026-12-01
 
+- **Recorded sound effects.** 27 of 30 effects and all 6 ambient loops now use recorded
+  CC0 audio (Freesound and Kenney; 69 OGG files, 3.7 MB, embedded in the binary).
+  New `tools/sounds/build_sounds.py` (download, CC0 check, cutting, looping, loudness matching),
+  generated `crates/corrosion_client/src/audio/recorded.rs`, credits in `assets/sounds/SOURCES.md`
+  and `CREDITS.md`. New test decodes every recording with Bevy's decoder.
+  Verified: clippy 0 warnings, tests pass, autotest all checks passed. Not checked by ear.
+
+### Earlier: tool cupboard
+
 - **Tool cupboard and team authorisation.** New `tool_cupboard` deployable (500 wood,
   25 metal fragments). It stands on a floor of a building you are authorised on (one per
   building); pressing E on it adds you to that building's authorisation list or removes you.

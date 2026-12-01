@@ -381,6 +381,29 @@ mod tests {
     }
 
     #[test]
+    fn recorded_sounds_decode_with_the_game_decoder() {
+        use bevy::audio::{AudioSource, Decodable};
+        // Samples the game's own decoder produces (panics if the file is broken).
+        let samples = |b: &'static [u8]| AudioSource { bytes: std::sync::Arc::from(b) }.decoder().count();
+        let mut n = 0;
+        for s in Sfx::ALL {
+            for b in super::super::recorded::sfx(s) {
+                assert!(b.starts_with(b"OggS"), "{s:?} recording is not an OGG file");
+                let len = samples(b);
+                // 44.1 kHz mono one-shots: at least 5 ms, at most 9 s.
+                assert!((220..44_100 * 9).contains(&len), "{s:?} decodes to {len} samples");
+                n += 1;
+            }
+        }
+        for a in Ambience::ALL {
+            let b = super::super::recorded::ambience(a).unwrap_or_else(|| panic!("{a:?} has no recorded loop"));
+            // Stereo loops of at least 10 s.
+            assert!(samples(b) > 44_100 * 2 * 10, "{a:?} loop too short");
+        }
+        assert!(n >= 60, "only {n} recorded effects");
+    }
+
+    #[test]
     fn variants_differ() {
         assert_ne!(Sfx::StepGrass.render(0).0, Sfx::StepGrass.render(1).0);
     }

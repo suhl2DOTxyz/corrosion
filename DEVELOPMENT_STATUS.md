@@ -271,6 +271,19 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   clear of ruins and roads (the biome changes had moved it onto a slope, making the base
   step flaky) and heals after the scavenger ruin. Client logs server notices.
 
+### Recorded sound effects ✅
+- 27 of the 30 effects and all 6 ambient beds now use recorded CC0 audio (Freesound field
+  recordings and Kenney packs; 69 OGG files, 3.7 MB, compiled into the binary like the
+  textures). `Rustle`, `Land` and `HitTick` stay synthesised; the synthesiser remains the
+  fallback for any effect without a recording.
+- `tools/sounds/build_sounds.py` rebuilds everything reproducibly: downloads each source,
+  refuses any Freesound sound whose licence link is not CC0, cuts single footsteps and
+  hammer blows out of longer recordings, makes seamless equal-power loops, and matches each
+  file's loudness to the synthesised sound it replaces so the mix stays balanced. It writes
+  `assets/sounds/SOURCES.md` (per-file credits) and `audio/recorded.rs`.
+- Test decodes every recording with the game's own decoder. Not verified by ear here
+  (the sounds were chosen from popular, well-described recordings and checked as waveforms).
+
 ### Tool cupboard and team authorisation ✅
 - New deployable `tool_cupboard` (500 wood + 25 metal fragments, no station). It must stand
   on a floor or foundation of a building you are authorised on, one per building, and is tied
@@ -332,11 +345,10 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 ## Next tasks
 
 1. Try an EOS join between two real machines/networks (verified on one machine so far).
-2. More realistic sound effects (recorded CC0 samples instead of synthesised ones).
-3. Explosives / raiding tools, so stone and metal bases can be raided.
-4. Name tags and held-item models for remote players.
-5. Internet server list (a public master list; the browser has LAN, recent and manual entries today).
-6. Performance pass on an idle machine; merged meshes for very large bases.
+2. Explosives / raiding tools, so stone and metal bases can be raided.
+3. Name tags and held-item models for remote players.
+4. Internet server list (a public master list; the browser has LAN, recent and manual entries today).
+5. Performance pass on an idle machine; merged meshes for very large bases.
 
 ## Commands to resume
 

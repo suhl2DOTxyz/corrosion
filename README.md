@@ -42,8 +42,8 @@ headless dedicated server.
 - First-person controller: walk, sprint, crouch, jump, swim, slopes, steps
 - Photographic CC0 terrain and surface textures (terrain splatting, bark, wood grain, stone,
   rusty metal, foliage, fabric, fur) with normal maps
-- Procedurally synthesised sound: footsteps by surface, tools, weapons, wildlife, UI and
-  ambient wind, birds, crickets, waves and fires (no audio files)
+- Recorded CC0 sound: footsteps by surface, tools, weapons, voices, wildlife, doors and
+  ambient rain, wind, birds, crickets, waves and fires (a few effects are still synthesised)
 - Dynamic weather shared by everyone on a server: drifting clouds, rain, snow in cold places,
   thunderstorms with lightning and thunder, fog banks and wind. Rain soaks and chills you
   unless you are under a roof, and leaves the ground and buildings wet

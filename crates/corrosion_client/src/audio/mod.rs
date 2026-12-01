@@ -1,10 +1,12 @@
-//! Game audio: procedurally synthesised effects and ambient loops, spatial
-//! playback, and the systems that trigger sounds from gameplay.
+//! Game audio: recorded CC0 effects and ambient loops (`recorded`, falling back
+//! to procedurally synthesised ones), spatial playback, and the systems that
+//! trigger sounds from gameplay.
 //!
 //! Audio is never required: if the output device is missing, Bevy simply
 //! plays nothing and the game continues.
 
 pub mod library;
+pub mod recorded;
 pub mod synth;
 
 use std::collections::HashMap;
@@ -123,13 +125,29 @@ fn source(buf: &synth::Buf) -> AudioSource {
 
 fn build_sounds(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
     let started = std::time::Instant::now();
+    // Recorded CC0 samples where we have them, synthesised sounds otherwise.
+    let ogg = |bytes: &'static [u8]| AudioSource { bytes: Arc::from(bytes) };
+    let (mut recorded, mut synthesised) = (0, 0);
     let mut sfx = HashMap::new();
     for s in Sfx::ALL {
-        let handles = (0..s.variants()).map(|v| sources.add(source(&s.render(v)))).collect();
+        let files = recorded::sfx(s);
+        let handles: Vec<_> = if files.is_empty() {
+            synthesised += 1;
+            (0..s.variants()).map(|v| sources.add(source(&s.render(v)))).collect()
+        } else {
+            recorded += 1;
+            files.iter().map(|b| sources.add(ogg(b))).collect()
+        };
         sfx.insert(s, handles);
     }
-    let ambience = Ambience::ALL.iter().map(|a| (*a, sources.add(source(&a.render())))).collect();
-    info!("Synthesised {} sound effects and {} ambient loops in {:?}", Sfx::ALL.len(), Ambience::ALL.len(), started.elapsed());
+    let ambience = Ambience::ALL
+        .iter()
+        .map(|a| {
+            let src = recorded::ambience(*a).map_or_else(|| source(&a.render()), ogg);
+            (*a, sources.add(src))
+        })
+        .collect();
+    info!("Sound effects: {recorded} recorded, {synthesised} synthesised; ambient loops ready in {:?}", started.elapsed());
     commands.insert_resource(Sounds { sfx, ambience });
 }
 
