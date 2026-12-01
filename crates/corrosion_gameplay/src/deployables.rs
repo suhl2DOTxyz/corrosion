@@ -30,10 +30,12 @@ pub enum DeployableKind {
     RainBarrel,
     /// Bigger wooden storage.
     LargeBox,
+    /// Stands on a building floor; using it (dis)authorises you on that building.
+    ToolCupboard,
 }
 
 impl DeployableKind {
-    pub const ALL: [DeployableKind; 12] = [
+    pub const ALL: [DeployableKind; 13] = [
         DeployableKind::StorageBox,
         DeployableKind::Workbench,
         DeployableKind::Campfire,
@@ -46,6 +48,7 @@ impl DeployableKind {
         DeployableKind::ResearchTable,
         DeployableKind::RainBarrel,
         DeployableKind::LargeBox,
+        DeployableKind::ToolCupboard,
     ];
 
     /// The item that places this deployable (matches `deploys` in items.ron).
@@ -63,6 +66,7 @@ impl DeployableKind {
             DeployableKind::ResearchTable => "research_table",
             DeployableKind::RainBarrel => "rain_barrel",
             DeployableKind::LargeBox => "large_box",
+            DeployableKind::ToolCupboard => "tool_cupboard",
         }
     }
 
@@ -94,6 +98,7 @@ impl DeployableKind {
             DeployableKind::ResearchTable => "Research Table",
             DeployableKind::RainBarrel => "Rain Barrel",
             DeployableKind::LargeBox => "Large Wooden Box",
+            DeployableKind::ToolCupboard => "Tool Cupboard",
         }
     }
 
@@ -131,6 +136,7 @@ impl DeployableKind {
             DeployableKind::ResearchTable => 400.0,
             DeployableKind::RainBarrel => 200.0,
             DeployableKind::LargeBox => 300.0,
+            DeployableKind::ToolCupboard => 800.0,
         }
     }
 
@@ -148,6 +154,7 @@ impl DeployableKind {
             DeployableKind::ResearchTable => Vec3::new(0.8, 0.45, 0.45),
             DeployableKind::RainBarrel => Vec3::new(0.4, 0.5, 0.4),
             DeployableKind::LargeBox => Vec3::new(0.8, 0.45, 0.45),
+            DeployableKind::ToolCupboard => Vec3::new(0.45, 0.95, 0.3),
         }
     }
 
@@ -162,6 +169,8 @@ impl DeployableKind {
 }
 
 pub const HEAT_RADIUS: f32 = 4.5;
+/// Most identities a building's authorisation list holds.
+pub const MAX_AUTHORISED: usize = 16;
 /// Rain barrel capacity in litres.
 pub const BARREL_CAPACITY: f32 = 100.0;
 /// Litres a barrel gathers per second in full rain.

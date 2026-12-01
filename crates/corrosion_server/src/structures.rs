@@ -282,6 +282,22 @@ pub fn handle_structures(
                     publish_deployable(state, &mut server, *id);
                     continue;
                 }
+                if d.kind == DeployableKind::ToolCupboard {
+                    let building = d.attached_to.and_then(|p| state.buildings.find_piece(p)).map(|(b, _)| b.id);
+                    let Some(b) = building.and_then(|bid| state.buildings.buildings.iter_mut().find(|b| b.id == bid)) else { continue };
+                    let msg = if b.is_owner(&player.identity) {
+                        b.owners.retain(|o| o != &player.identity);
+                        "You are no longer authorised on this building"
+                    } else if b.owners.len() >= corrosion_gameplay::deployables::MAX_AUTHORISED {
+                        "The authorisation list is full"
+                    } else {
+                        b.owners.push(player.identity.clone());
+                        "You are now authorised on this building"
+                    };
+                    sync.authorised_dirty = true;
+                    notice(&mut server, msg.into());
+                    continue;
+                }
                 if d.kind.is_door() {
                     let allowed = d.attached_to.and_then(|p| state.buildings.find_piece(p)).is_none_or(|(b, _)| b.is_owner(&player.identity));
                     if !allowed {
@@ -412,6 +428,25 @@ fn place_deployable(state: &mut ServerState, players: &[Vec3], kind: DeployableK
         return Err("Place it on the ground or a floor".into());
     }
     let position = Vec3::new(aim.x, y, aim.z);
+    // Tool cupboards stand on a floor of a building you are authorised on, one per building.
+    let mut attach = None;
+    if kind == DeployableKind::ToolCupboard {
+        let hit = state.structures.raycast(aim + Vec3::Y * 0.8, -Vec3::Y, 1.6);
+        let Some((_, StructureHit::Piece(bid, piece))) = hit else {
+            return Err("Place the tool cupboard on a floor of your base".into());
+        };
+        let b = state.buildings.buildings.iter().find(|b| b.id == bid).ok_or("Place the tool cupboard on a floor of your base")?;
+        if !b.is_owner(identity) {
+            return Err("You are not authorised to build here".into());
+        }
+        let has_one = state.deployables.values().any(|d| {
+            d.kind == DeployableKind::ToolCupboard && d.attached_to.and_then(|p| state.buildings.find_piece(p)).is_some_and(|(o, _)| o.id == bid)
+        });
+        if has_one {
+            return Err("This building already has a tool cupboard".into());
+        }
+        attach = Some(piece);
+    }
     let half = kind.half_extents();
     let env = ServerBuildEnv { state, players };
     if env.obstructed(position + Vec3::Y * (half.y + 0.05), half, yaw) {
@@ -434,7 +469,9 @@ fn place_deployable(state: &mut ServerState, players: &[Vec3], kind: DeployableK
         return Err("Something is in the way".into());
     }
     state.next_deployable += 1;
-    Ok(Deployable::new(DeployableId(state.next_deployable), kind, position, yaw, identity))
+    let mut d = Deployable::new(DeployableId(state.next_deployable), kind, position, yaw, identity);
+    d.attached_to = attach;
+    Ok(d)
 }
 
 fn nearest_doorway(state: &ServerState, aim: Vec3) -> Option<(corrosion_world::collision::RayHit, StructureHit)> {

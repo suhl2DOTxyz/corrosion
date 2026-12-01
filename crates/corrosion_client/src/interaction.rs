@@ -238,7 +238,14 @@ fn update_look_target(
         && h.distance <= hit_dist + 0.05
         && let Some(d) = structures.deployables.get(&id)
     {
-        let action = if d.kind == corrosion_gameplay::deployables::DeployableKind::RainBarrel {
+        let cupboard_of = |d: &corrosion_gameplay::deployables::Deployable| d.attached_to.and_then(|p| structures.buildings.find_piece(p)).map(|(b, _)| b.id);
+        let action = if d.kind == corrosion_gameplay::deployables::DeployableKind::ToolCupboard {
+            match cupboard_of(d) {
+                Some(b) if structures.is_mine(b) => "Deauthorise yourself".to_string(),
+                Some(_) => "Authorise (build, upgrade, open doors)".to_string(),
+                None => String::new(),
+            }
+        } else if d.kind == corrosion_gameplay::deployables::DeployableKind::RainBarrel {
             if d.fuel_left >= 1.0 { format!("Drink ({:.0} L)", d.fuel_left) } else { String::new() }
         } else if d.kind.is_door() {
             if d.active { "Close door" } else { "Open door" }.to_string()

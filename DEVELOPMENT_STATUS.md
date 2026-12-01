@@ -1,15 +1,15 @@
 # CORROSION — Development Status
 
-_Last updated: 2026-11-30 (Phases 1–5 complete, networking foundation of Phase 6 in place)_
+_Last updated: 2026-12-01 (Phases 1–8 complete; now adding multiplayer features and polish)_
 
 ## Build status
 
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ 125 tests pass (incl. three real-UDP client/server integration tests) |
+| `cargo test --workspace` | ✅ 182 tests pass (incl. 13 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
-| `corrosion --autotest DIR` | ✅ all 23 end-to-end checks pass. Phase 4: ~58 FPS avg (vsync). Phase 5 runs measured ~28–31 FPS, but the machine was thermally throttling (CPU 100 °C) with another game using ~3 cores; A/B tests showed wildlife ≈0% and the view-model camera ≈10% of frame time. Re-measure on an idle machine. |
+| `corrosion --autotest DIR` | ✅ all end-to-end checks pass (base, fire, wildlife, weather, ruins, trader, map, biomes); ~53–54 FPS average on integrated graphics |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
 
 ## Environment used
@@ -271,6 +271,17 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   clear of ruins and roads (the biome changes had moved it onto a slope, making the base
   step flaky) and heals after the scavenger ruin. Client logs server notices.
 
+### Tool cupboard and team authorisation ✅
+- New deployable `tool_cupboard` (500 wood + 25 metal fragments, no station). It must stand
+  on a floor or foundation of a building you are authorised on, one per building, and is tied
+  to that floor piece (destroying the floor removes it).
+- Press E on it to add yourself to the building's authorisation list (max 16), and again to
+  remove yourself. Authorised players can build, upgrade, demolish and open the doors of that
+  building, so friends can share a base; a raider who reaches the cupboard can also authorise.
+- No protocol change: the existing `Authorised` message and the deployable's `attached_to`
+  drive the client prompt. Integration test covers placement, the one-per-building rule,
+  refusal before authorising, building after it and deauthorising; autotest places one.
+
 ### Epic Online Services join codes ✅ (verified live)
 - `crates/corrosion_eos`: SDK loaded at runtime (libloading; nothing proprietary linked),
   hand-written FFI with layouts verified against the real headers, one service thread doing
@@ -313,7 +324,6 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 - No explosives yet; raiding stone/metal by melee is deliberately very slow.
 - Each building piece is its own entity (batched by Bevy); very large bases may need merged meshes.
-- No tool cupboard / team authorisation UI yet: only the building's creator is an owner.
 - Models are still low-poly (now textured); trees use leaf-textured blobs, not alpha cards.
 - No shoreline foam or underwater caustics yet; reflections show the sky only (not terrain).
 - Remote players have no name tags or held-item models yet.
@@ -322,8 +332,11 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 ## Next tasks
 
 1. Try an EOS join between two real machines/networks (verified on one machine so far).
-4. World content: roads, ruins, abandoned buildings; server browser (Cloudflare Workers list).
-5. Release build + performance pass on an idle machine.
+2. More realistic sound effects (recorded CC0 samples instead of synthesised ones).
+3. Explosives / raiding tools, so stone and metal bases can be raided.
+4. Name tags and held-item models for remote players.
+5. Internet server list (a public master list; the browser has LAN, recent and manual entries today).
+6. Performance pass on an idle machine; merged meshes for very large bases.
 
 ## Commands to resume
 

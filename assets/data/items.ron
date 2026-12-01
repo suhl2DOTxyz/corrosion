@@ -235,4 +235,7 @@
     (id: "large_box", name: "Large Wooden Box", category: Deployable, stack: 1,
      description: "A big reinforced crate with 36 slots.",
      icon: (shape: "box", primary: (0.5, 0.36, 0.22), secondary: (0.42, 0.42, 0.44)), deploys: "large_box"),
+    (id: "tool_cupboard", name: "Tool Cupboard", category: Deployable, stack: 1,
+     description: "Place it on your base's floor. Anyone who uses it is authorised to build on, upgrade and open the doors of that building; use it again to remove yourself.",
+     icon: (shape: "box", primary: (0.42, 0.3, 0.2), secondary: (0.55, 0.55, 0.58)), deploys: "tool_cupboard"),
 ]

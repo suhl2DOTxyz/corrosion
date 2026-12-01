@@ -838,3 +838,82 @@ fn rain_barrels_fill_in_the_rain_and_quench_thirst() {
     drop(server);
     let _ = std::fs::remove_dir_all(save);
 }
+
+#[test]
+fn tool_cupboard_authorises_friends_on_a_base() {
+    use corrosion_gameplay::building::PieceKind;
+    use corrosion_gameplay::deployables::DeployableKind;
+    let reg = ItemRegistry::builtin();
+    let save = temp_save("cupboard");
+    let mut cfg = config(save.clone());
+    cfg.allow_cheats = true;
+    let server = EmbeddedServer::start(cfg).expect("server starts");
+
+    let mut a = TestClient::connect(server.addr, "Owner", [0xD4; 16]);
+    a.wait_for_welcome();
+    a.send(&ClientMessage::Chat("/give wood 3000".into()));
+    a.send(&ClientMessage::Chat("/give metal_fragments 100".into()));
+    equip(&mut a, &reg, "building_plan", 2);
+    let wg = WorldGen::new(WorldSettings { seed: 1337, size: 2048.0 });
+    for k in 0..16 {
+        let ang = k as f32 * 0.4;
+        let aim_xz = a.position + Vec3::new(ang.cos(), 0.0, ang.sin()) * 3.5;
+        let aim = Vec3::new(aim_xz.x, wg.ground_height(aim_xz.x, aim_xz.z), aim_xz.z);
+        a.send(&ClientMessage::Build { kind: PieceKind::Foundation, aim, yaw: 0.0, rotation: 0 });
+        a.pump(Duration::from_millis(250));
+        if !a.buildings.is_empty() {
+            break;
+        }
+    }
+    let b0 = a.buildings.values().next().cloned().unwrap_or_else(|| panic!("no foundation: {:?}", a.notices));
+    let world = |l: Vec3| b0.origin + Vec3::new(l.x * b0.yaw.cos() + l.z * b0.yaw.sin(), l.y, -l.x * b0.yaw.sin() + l.z * b0.yaw.cos());
+
+    // Put a cupboard on the foundation; a second one is refused.
+    equip(&mut a, &reg, "tool_cupboard", 3);
+    let mut cupboard = None;
+    for y in [0.2, 0.5, 0.9] {
+        a.send(&ClientMessage::Deploy { aim: world(Vec3::new(0.6, y, 0.6)), yaw: 0.0 });
+        a.pump(Duration::from_millis(300));
+        cupboard = a.deployables.values().find(|d| d.kind == DeployableKind::ToolCupboard).cloned();
+        if cupboard.is_some() {
+            break;
+        }
+    }
+    let cupboard = cupboard.unwrap_or_else(|| panic!("no cupboard placed: {:?}", a.notices));
+    assert!(cupboard.attached_to.is_some(), "cupboard not tied to the building");
+    equip(&mut a, &reg, "tool_cupboard", 3);
+    a.send(&ClientMessage::Deploy { aim: world(Vec3::new(-0.6, cupboard.position.y - b0.origin.y, -0.6)), yaw: 0.0 });
+    a.pump(Duration::from_millis(300));
+    assert!(a.notices.iter().any(|n| n.contains("already has a tool cupboard")), "second cupboard allowed: {:?}", a.notices);
+
+    // A friend cannot build until they use the cupboard.
+    let mut b = TestClient::connect(server.addr, "Friend", identity_spawning_near(a.position));
+    b.wait_for_welcome();
+    b.send(&ClientMessage::Chat("/give wood 500".into()));
+    equip(&mut b, &reg, "building_plan", 2);
+    b.send(&ClientMessage::Chat(format!("/tp {} {}", cupboard.position.x + 1.6, cupboard.position.z + 1.6)));
+    b.pump(Duration::from_millis(400));
+    let wall = ClientMessage::Build { kind: PieceKind::Wall, aim: world(Vec3::new(1.4, 1.0, 0.0)), yaw: 0.0, rotation: 0 };
+    b.send(&wall);
+    b.pump(Duration::from_millis(300));
+    assert!(b.notices.iter().any(|n| n.contains("not authorised")), "stranger could build: {:?}", b.notices);
+    assert_eq!(b.buildings[&b0.id.0].pieces.len(), 1);
+
+    b.send(&ClientMessage::UseDeployable { id: cupboard.id });
+    b.pump(Duration::from_millis(300));
+    assert!(b.notices.iter().any(|n| n.contains("now authorised")), "authorising failed: {:?}", b.notices);
+    b.send(&wall);
+    b.pump(Duration::from_millis(400));
+    assert_eq!(b.buildings[&b0.id.0].pieces.len(), 2, "authorised friend could not build: {:?}", b.notices);
+
+    // Using it again removes the authorisation.
+    b.send(&ClientMessage::UseDeployable { id: cupboard.id });
+    b.pump(Duration::from_millis(300));
+    assert!(b.notices.iter().any(|n| n.contains("no longer authorised")), "deauthorising failed: {:?}", b.notices);
+    b.notices.clear();
+    b.send(&ClientMessage::Build { kind: PieceKind::Doorway, aim: world(Vec3::new(-1.4, 1.0, 0.0)), yaw: 0.0, rotation: 0 });
+    b.pump(Duration::from_millis(300));
+    assert!(b.notices.iter().any(|n| n.contains("not authorised")), "deauthorised friend could still build: {:?}", b.notices);
+    drop(server);
+    let _ = std::fs::remove_dir_all(&save);
+}

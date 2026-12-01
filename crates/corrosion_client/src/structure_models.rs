@@ -331,6 +331,24 @@ pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
                 cuboid(&mut m, Vec3::new(x - 0.05, 0.0, -0.47), Vec3::new(x + 0.05, 0.92, 0.47), [0.3, 0.3, 0.31]);
             }
         }
+        DeployableKind::ToolCupboard => {
+            // A tall plank cabinet with tools hanging on both faces.
+            panel(&mut m, Vec3::new(-0.45, 0.0, -0.3), Vec3::new(0.45, 1.8, 0.3), Tier::Wood, &mut rng, true);
+            cuboid(&mut m, Vec3::new(-0.48, 1.78, -0.33), Vec3::new(0.48, 1.9, 0.33), shade(WOOD, 0.7));
+            m.surface = Surface::Metal;
+            for z in [-0.32f32, 0.32] {
+                let s = z.signum();
+                // Hammer: handle and head.
+                cuboid(&mut m, Vec3::new(-0.27, 0.75, z - 0.01 * s), Vec3::new(-0.23, 1.25, z + 0.02 * s), shade(WOOD, 0.55));
+                cuboid(&mut m, Vec3::new(-0.36, 1.2, z - 0.01 * s), Vec3::new(-0.14, 1.3, z + 0.04 * s), METAL);
+                // Saw blade.
+                cuboid(&mut m, Vec3::new(0.05, 0.8, z - 0.01 * s), Vec3::new(0.32, 1.1, z + 0.015 * s), shade(METAL, 1.25));
+                // Iron hinges.
+                for y in [0.3, 1.5] {
+                    cuboid(&mut m, Vec3::new(0.38, y, z - 0.01 * s), Vec3::new(0.46, y + 0.08, z + 0.02 * s), [0.25, 0.25, 0.26]);
+                }
+            }
+        }
         DeployableKind::ResearchTable => {
             // A metal-topped desk with a lamp and scattered parts.
             m.surface = Surface::Metal;

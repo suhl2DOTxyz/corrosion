@@ -420,7 +420,7 @@ fn drive(
             let target = at.biome_targets.iter().find(|(b, _)| *b == Biome::Grassland).map(|t| t.1).unwrap_or(pos);
             if once(&mut at, 0, 0.0) {
                 send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", target.x, target.z)));
-                for g in ["/give wood 6000", "/give stone 3000", "/give building_plan 1", "/give hammer 1", "/give wooden_door 1", "/give storage_box 1", "/give campfire 1", "/give rain_barrel 1"] {
+                for g in ["/give wood 6000", "/give stone 3000", "/give building_plan 1", "/give hammer 1", "/give wooden_door 1", "/give storage_box 1", "/give campfire 1", "/give rain_barrel 1", "/give tool_cupboard 1"] {
                     send(&mut client, &ClientMessage::Chat(g.into()));
                 }
                 send(&mut client, &ClientMessage::Chat("/time 10".into()));
@@ -523,7 +523,13 @@ fn drive(
             {
                 send(&mut client, &ClientMessage::UseDeployable { id: door.id });
             }
-            if at.timer > 8.5 {
+            if once(&mut at, 13, 8.4) {
+                equip_to_hotbar(&mut client, &mut keys, &local, &data, "tool_cupboard", 5);
+            }
+            if once(&mut at, 14, 8.8) {
+                send(&mut client, &ClientMessage::Deploy { aim: w(Vec3::new(0.7, 0.1, -0.7)), yaw: b.yaw });
+            }
+            if at.timer > 9.3 {
                 let pieces = structures.buildings.buildings.first().map_or(0, |b| b.pieces.len());
                 info!("AUTOTEST base has {pieces} pieces, {} deployables", structures.deployables.len());
                 at.check(pieces >= 9, "base built: foundations, walls, window, doorway, floors");
@@ -532,6 +538,10 @@ fn drive(
                 at.check(structures.deployables.values().any(|d| d.kind.is_door()), "door fitted in the doorway");
                 at.check(structures.deployables.values().any(|d| d.kind == DeployableKind::StorageBox), "storage box placed");
                 at.check(structures.deployables.values().any(|d| d.kind == DeployableKind::RainBarrel), "rain barrel placed");
+                at.check(
+                    structures.deployables.values().any(|d| d.kind == DeployableKind::ToolCupboard && d.attached_to.is_some()),
+                    "tool cupboard placed on the base",
+                );
                 next_step(&mut at);
             }
         }

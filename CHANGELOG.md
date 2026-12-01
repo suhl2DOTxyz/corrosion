@@ -6,6 +6,19 @@ this file only records what changed and when.
 
 ## 2026-12-01
 
+- **Tool cupboard and team authorisation.** New `tool_cupboard` deployable (500 wood,
+  25 metal fragments). It stands on a floor of a building you are authorised on (one per
+  building); pressing E on it adds you to that building's authorisation list or removes you.
+  Authorised players can build, upgrade, demolish and open doors there.
+  Files: `gameplay/deployables.rs`, `server/structures.rs`, `client/interaction.rs`,
+  `client/structure_models.rs`, `client/autotest.rs`, `assets/data/{items,recipes}.ron`.
+  New integration test `tool_cupboard_authorises_friends_on_a_base`.
+- `DEVELOPMENT_STATUS.md`: refreshed the header and build status, added the cupboard,
+  removed the matching known issue and rewrote the stale "Next tasks" list.
+- Verified: clippy 0 warnings; `cargo test --workspace` 182 passed, 0 failed; autotest all checks passed.
+
+### Earlier on 2026-12-01
+
 - Added `HANDOFF-PROMPT.md`: a paste-in prompt so another coding agent can continue the project.
 - Added identical agent rule files `CLAUDE.md`, `AGENTS.md` and `.junie/guidelines.md`
   (changelog entry after every change, no secrets, no commit/push without the owner's OK).
