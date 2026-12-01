@@ -25,7 +25,9 @@ this file only records what changed and when.
   updates and save-v5 persistence. Unit tests cover dry/wet growth and atomic harvest; real-UDP
   integration covers seed validation, planting and crop persistence across restart. The 120 s
   farming-only autotest reaches maturity, harvests the rewards, and visually verifies the seedling,
-  ripe fruit and empty planter (`target/farming-harvest-final3/`). Broader crop variety and balance
+  ripe fruit and empty planter (`target/farming-harvest-final3/`). The full updated autotest passes at
+  1600×900 Medium (31 screenshots, 40.0 FPS average, 30.3 FPS p5); 1080p Low is 55.4/25.9, with
+  the 5th percentile below the 30 FPS target. Broader crop variety/balance and Low-preset profiling
   remain follow-ups. The first
   graphical run exposed autotest sites that were too sloped or blocked by natural objects; the
   site selector now checks both elevation and the local 5 m placement footprint before choosing.
