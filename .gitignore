@@ -10,3 +10,6 @@
 
 # Proprietary SDKs (never commit)
 third_party/
+
+# Local-only developer notes (never commit)
+/DEV-CHEATSHEET.md
