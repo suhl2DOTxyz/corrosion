@@ -10,13 +10,11 @@ this file only records what changed and when.
   the foreground, to avoid taking over the developer's session; runs are allowed to exit before
   any idle GUI remains.
 
-- **1080p Low performance recheck.** After weakpoints and farming were added, the full release
-  autotest still passes at 1920×1080 Low (55.4 FPS average, 25.9 FPS p5; performance power profile,
-  1920×1080 screenshot). The 5th percentile is below the 30 FPS target. A full A/B with sky, rain,
-  water and viewmodel passes disabled completed at 55.6 FPS average / 37.5 FPS p5, showing the tail
-  is render-pass-sensitive; individual attribution remains to be measured. A viewmodel-only A/B was
-  inconclusive (29.8 average / 20.2 p5 and a berry-seed assertion failure), so no held-item visuals
-  were disabled. A temporary weakpoint-scan throttle showed no reliable gain and was reverted.
+- **1080p Low performance recheck.** The full release autotest passes at 1920×1080 Low (55.4 FPS
+  average, 25.9 FPS p5), but the p5 is below the 30 FPS target. A full all-effects-off A/B measured
+  55.6/37.5; `NO_SKY`-only measured 26.0/19.9, while a viewmodel-only run was invalidated by a berry
+  seed assertion. The `NO_SKY` run had system load 5.57 and a 79 °C CPU package, so these results are
+  not comparable enough to attribute the spikes. Repeat on an idle system before changing defaults.
 
 - **Harvest weakpoints.** Trees and mineable rocks have eight stable, rotating target locations; a
   server-confirmed hit within 0.28 m doubles tool damage. The current index is saved in `NodeStates`,

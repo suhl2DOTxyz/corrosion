@@ -9,7 +9,7 @@ _Last updated: 2026-12-01 (Phases 1–8 complete; multiplayer features and shore
 | `cargo build` | ✅ clean, no warnings |
 | `cargo test --workspace` | ✅ all 227 tests pass (incl. 17 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
-| `corrosion --autotest DIR` | ✅ Full run passes at 1600×900 Medium (40.0 FPS average, 30.3 FPS p5) and 1920×1080 Low (55.4 average, 25.9 p5). With sky/rain/water/viewmodel toggled off, Low p5 rises to 37.5. |
+| `corrosion --autotest DIR` | ✅ Full run passes at 1600×900 Medium (40.0 FPS avg, 30.3 p5) and 1920×1080 Low (55.4 avg, 25.9 p5). Low p5 misses the 30 FPS target; A/B results vary with system load. |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
 
 ## Environment used
@@ -415,9 +415,9 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 - Models are still low-poly (now textured); trees use leaf-textured blobs, not alpha cards.
 - No underwater caustics yet; reflections show the sky only (not terrain).
 - The latest 1080p Low release autotest averages 55.4 FPS but has a 25.9 FPS 5th percentile,
-  below the original 30 FPS target; profile spikes and optimize the main-thread/render bottleneck.
-- With sky/rain/water/viewmodel disabled together, a full Low run measured 55.6 FPS average / 37.5 FPS
-  p5. The viewmodel-only comparison failed a berry-seed assertion and is inconclusive; keep held items enabled.
+  below the original 30 FPS target. A full all-effects-off run measured 55.6/37.5; `NO_SKY`-only
+  measured 26.0/19.9 while load averaged 5.57 and CPU package temperature was 79 °C. These runs are
+  too variable for attribution; repeat individual A/Bs on an idle system before changing defaults.
 - Server logs printed before the log plugin starts (world load messages) are not shown.
 - Netcode currently uses unsecure authentication: per-server identity keys restore player data
   but are not proof of identity. No remote admin authentication is available; keep cheats disabled
@@ -425,7 +425,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 ## Next tasks
 
-1. Profile sky/rain/water/viewmodel separately to address the 1080p Low p5 below 30 FPS without disabling all of them.
+1. Repeat individual sky/rain/water/viewmodel A/Bs on an idle system; current runs are load-sensitive and inconclusive.
 2. Add more crop varieties and tune farming growth/yield balance.
 3. Try an EOS join between two real machines/networks (verified on one machine so far).
 4. Decide whether to host a public master server (`corrosion-master` exists; no official one runs).
