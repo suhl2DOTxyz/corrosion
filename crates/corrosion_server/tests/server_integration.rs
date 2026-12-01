@@ -1228,7 +1228,7 @@ fn planter_planting_and_crop_state_survive_server_restart() {
     player.send(&ClientMessage::UseDeployable { id: planter.id });
     player.pump(Duration::from_millis(250));
     assert!(player.deployables[&planter.id.0].crop.is_none());
-    assert!(player.notices.iter().any(|n| n.contains("Hold berry seeds")));
+    assert!(player.notices.iter().any(|n| n.contains("plantable seeds/spores")));
 
     equip(&mut player, &reg, "berry_seed", 4);
     player.send(&ClientMessage::UseDeployable { id: planter.id });
@@ -1236,6 +1236,29 @@ fn planter_planting_and_crop_state_survive_server_restart() {
     let planted = player.deployables[&planter.id.0].crop.expect("seed should plant");
     assert_eq!(planted.kind, CropKind::RedBerry);
     assert_eq!(player.count(&reg, "berry_seed"), 0, "planting should consume exactly one seed");
+
+    equip(&mut player, &reg, "planter_box", 3);
+    let mut mushroom_planter = None;
+    for k in 0..24 {
+        let angle = k as f32 * 0.4;
+        let point = player.position + Vec3::new(angle.cos(), 0.0, angle.sin()) * 2.5;
+        player.send(&ClientMessage::Deploy {
+            aim: Vec3::new(point.x, world.ground_height(point.x, point.z), point.z),
+            yaw: 0.0,
+        });
+        player.pump(Duration::from_millis(250));
+        mushroom_planter = player.deployables.values().find(|d| d.kind == DeployableKind::PlanterBox && d.id != planter.id).cloned();
+        if mushroom_planter.is_some() {
+            break;
+        }
+    }
+    let mushroom_planter = mushroom_planter.unwrap_or_else(|| panic!("no second planter placed: {:?}", player.notices));
+    equip(&mut player, &reg, "mushroom_spore", 4);
+    player.send(&ClientMessage::UseDeployable { id: mushroom_planter.id });
+    player.pump(Duration::from_millis(300));
+    let mushroom_crop = player.deployables[&mushroom_planter.id.0].crop.expect("mushroom spores should plant");
+    assert_eq!(mushroom_crop.kind, CropKind::Mushroom);
+    assert_eq!(player.count(&reg, "mushroom_spore"), 0, "planting should consume the spores");
 
     player.transport.disconnect();
     drop(player);
@@ -1248,6 +1271,8 @@ fn planter_planting_and_crop_state_survive_server_restart() {
     returning.pump(Duration::from_millis(250));
     let saved = returning.deployables.get(&planter.id.0).and_then(|d| d.crop).expect("crop should survive restart");
     assert_eq!(saved.kind, CropKind::RedBerry);
+    let saved_mushroom = returning.deployables.get(&mushroom_planter.id.0).and_then(|d| d.crop).expect("mushroom crop should survive restart");
+    assert_eq!(saved_mushroom.kind, CropKind::Mushroom);
     drop(server);
     let _ = std::fs::remove_dir_all(&save);
 }

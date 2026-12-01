@@ -243,13 +243,15 @@ fn update_look_target(
         let cupboard_of = |d: &corrosion_gameplay::deployables::Deployable| d.attached_to.and_then(|p| structures.buildings.find_piece(p)).map(|(b, _)| b.id);
         let action = if d.kind == corrosion_gameplay::deployables::DeployableKind::PlanterBox {
             match d.crop {
-                Some(crop) if crop.ready() => "Harvest ripe red berries".to_string(),
+                Some(crop) if crop.ready() => format!("Harvest {}", crop.kind.label()),
                 Some(crop) => {
-                    let growth = (crop.growth_secs / corrosion_gameplay::deployables::BERRY_GROWTH_SECS * 100.0).round();
-                    format!("Berry crop growing ({growth:.0}%)")
+                    let growth = (crop.growth_secs / crop.kind.growth_secs() * 100.0).round();
+                    format!("{} crop growing ({growth:.0}%)", crop.kind.label())
                 }
-                None if local.active_item().is_some_and(|s| data.0.items.get(s.item).id == "berry_seed") => "Plant berry seeds".to_string(),
-                None => "Planter box (hold berry seeds)".to_string(),
+                None if local.active_item().and_then(|s| corrosion_gameplay::deployables::CropKind::from_seed_item(&data.0.items.get(s.item).id)).is_some() => {
+                    format!("Plant {}", local.active_item().map(|s| data.0.items.get(s.item).name.as_str()).unwrap_or("seeds"))
+                }
+                None => "Planter box (hold seeds or spores)".to_string(),
             }
         } else if d.kind == corrosion_gameplay::deployables::DeployableKind::ToolCupboard {
             match cupboard_of(d) {

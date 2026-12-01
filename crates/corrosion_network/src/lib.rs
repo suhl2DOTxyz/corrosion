@@ -26,7 +26,7 @@ use renet::{ChannelConfig, ConnectionConfig, SendType};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Changes whenever the wire format changes incompatibly.
-pub const PROTOCOL_VERSION: u32 = 9;
+pub const PROTOCOL_VERSION: u32 = 10;
 /// Netcode protocol id ("CORROSN" + version byte).
 pub const PROTOCOL_ID: u64 = 0x434F_5252_4F53_4E00 | PROTOCOL_VERSION as u64;
 pub const DEFAULT_PORT: u16 = 28_015;

@@ -305,17 +305,21 @@ pub fn handle_structures(
                     match d.crop {
                         None => {
                             let slot = inv.active as usize;
-                            let seed = inv.inv.hotbar.get(slot).is_some_and(|s| state.data.items.get(s.item).id == "berry_seed");
-                            if !seed {
-                                notice(&mut server, "Hold berry seeds and use the planter to plant them".into());
+                            let crop_kind = inv
+                                .inv
+                                .hotbar
+                                .get(slot)
+                                .and_then(|s| CropKind::from_seed_item(&state.data.items.get(s.item).id));
+                            let Some(crop_kind) = crop_kind else {
+                                notice(&mut server, "Hold plantable seeds/spores and use the planter".into());
                                 continue;
-                            }
+                            };
                             inv.inv.hotbar.take(slot, 1);
                             sync.inventory = true;
                             if let Some(d) = state.deployables.get_mut(id) {
-                                d.crop = Some(CropState::new(CropKind::RedBerry));
+                                d.crop = Some(CropState::new(crop_kind));
                             }
-                            notice(&mut server, "Planted berry seeds. Rain will water the crop".into());
+                            notice(&mut server, format!("Planted {}. Rain will water the crop", crop_kind.label()));
                             publish_deployable(state, &mut server, *id);
                         }
                         Some(crop) if crop.ready() => {
@@ -327,12 +331,12 @@ pub fn handle_structures(
                             if let Some(d) = state.deployables.get_mut(id) {
                                 d.crop = None;
                             }
-                            notice(&mut server, "Harvested 6 red berries and 2 berry seeds".into());
+                            notice(&mut server, format!("Harvested {}", crop.kind.label()));
                             publish_deployable(state, &mut server, *id);
                         }
                         Some(crop) => {
-                            let growth = (crop.growth_secs / corrosion_gameplay::deployables::BERRY_GROWTH_SECS * 100.0).round();
-                            notice(&mut server, format!("Berry crop is growing ({growth:.0}%)"));
+                            let growth = (crop.growth_secs / crop.kind.growth_secs() * 100.0).round();
+                            notice(&mut server, format!("{} crop is growing ({growth:.0}%)", crop.kind.label()));
                         }
                     }
                     continue;
@@ -706,7 +710,7 @@ mod research_tests {
 #[cfg(test)]
 mod farming_tests {
     use super::*;
-    use corrosion_gameplay::deployables::{BERRY_GROWTH_SECS, CropKind};
+    use corrosion_gameplay::deployables::{BERRY_GROWTH_SECS, CropKind, MUSHROOM_GROWTH_SECS};
     use corrosion_items::{GameData, ItemStack};
 
     #[test]
@@ -731,5 +735,15 @@ mod farming_tests {
         harvest_crop(&mut inventory, &data.items, crop).unwrap();
         assert_eq!(inventory.count(data.items.expect_id("red_berries")), 6);
         assert_eq!(inventory.count(data.items.expect_id("berry_seed")), 2);
+    }
+
+    #[test]
+    fn ripe_mushroom_crop_yields_mushrooms_and_spores() {
+        let data = GameData::builtin();
+        let mut inventory = PlayerInventory::default();
+        let crop = CropState { kind: CropKind::Mushroom, growth_secs: MUSHROOM_GROWTH_SECS, moisture: 0.0 };
+        harvest_crop(&mut inventory, &data.items, crop).unwrap();
+        assert_eq!(inventory.count(data.items.expect_id("mushroom")), 4);
+        assert_eq!(inventory.count(data.items.expect_id("mushroom_spore")), 2);
     }
 }

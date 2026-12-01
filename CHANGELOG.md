@@ -14,16 +14,17 @@ this file only records what changed and when.
   server-confirmed hit within 0.28 m doubles tool damage. The current index is saved in `NodeStates`,
   included in the world snapshot and broadcast after every hit (protocol v9). Markers appear only
   after a hit: red Xs on tree trunks, white glints on rocks. Verified by a real-UDP test (weak vs
-  normal damage and late-join synchronization), 205 workspace tests and clean Clippy. The focused
+  normal damage and late-join synchronization), 207 workspace tests and clean Clippy. The focused
   visual autotest confirms hidden-before/visible-after behavior; inspected
   `target/weakpoint-glint-final/02_weakpoint_tree.png` and
   `target/weakpoint-glint-final/04_weakpoint_rock_glint.png`. Ray hits are projected through the
   forgiving interaction collider to the true surface before matching.
 
-- **Rain-fed berry farming foundation (single-crop vertical slice).** Added server-authoritative
-  berry seeds and planter boxes, four-stage rain-fed growth, 6-berry/2-seed harvest rewards, network
-  updates and save-v5 persistence. Unit tests cover dry/wet growth and atomic harvest; real-UDP
-  integration covers seed validation, planting and crop persistence across restart. The 120 s
+- **Rain-fed berry and mushroom farming.** Added server-authoritative berry seeds and mushroom
+  spores, four-stage crop growth, species-specific harvest rewards and staged planter meshes. Save
+  v6 persists both crop kinds; protocol v10 carries them to clients. Unit tests cover dry/wet growth
+  for both species, mushroom rewards and atomic harvest; real-UDP integration covers seed validation,
+  planting both crops and crop persistence across restart. The 120 s
   farming-only autotest reaches maturity, harvests the rewards, and visually verifies the seedling,
   ripe fruit and empty planter (`target/farming-harvest-final3/`). The full updated autotest passes at
   1600×900 Medium (31 screenshots, 40.0 FPS average, 30.3 FPS p5); 1080p Low is 55.4/25.9, with

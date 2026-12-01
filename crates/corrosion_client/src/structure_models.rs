@@ -6,7 +6,7 @@
 
 use bevy::math::Vec3;
 use corrosion_gameplay::building::{PieceKind, STOREY, Tier};
-use corrosion_gameplay::deployables::DeployableKind;
+use corrosion_gameplay::deployables::{CropKind, DeployableKind};
 use corrosion_shared::rng::Pcg32;
 
 use crate::models::{MeshBuilder, Surface};
@@ -398,26 +398,50 @@ pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
     m
 }
 
-/// Low-poly berry plant at one of its four replicated growth stages.
-pub fn crop_mesh(stage: u8) -> MeshBuilder {
+/// Low-poly crop meshes for each replicated species and growth stage.
+pub fn crop_mesh(kind: CropKind, stage: u8) -> MeshBuilder {
+    let kind_seed = match kind {
+        CropKind::RedBerry => 0,
+        CropKind::Mushroom => 1,
+    };
     let mut m = MeshBuilder { surface: Surface::Foliage, ..Default::default() };
-    let mut rng = Pcg32::new(0x0BE2_21E5 ^ stage as u64);
-    let height = 0.16 + stage.min(3) as f32 * 0.14;
+    let mut rng = Pcg32::new(0x0BE2_21E5 ^ kind_seed ^ stage as u64);
+    let stage = stage.min(3);
     for (x, z) in [(-0.48, -0.22), (-0.08, 0.18), (0.38, -0.12)] {
         let base = Vec3::new(x, 0.0, z);
-        let top = base + Vec3::Y * height;
-        m.surface = Surface::Plain;
-        m.cylinder(base, top, 0.025, 0.018, 5, [0.25, 0.4, 0.12], &mut rng, false);
-        m.surface = Surface::Foliage;
-        let leaf_size = 0.1 + stage.min(3) as f32 * 0.025;
-        m.blob(top, Vec3::new(leaf_size * 1.4, leaf_size, leaf_size * 1.2), false, 0.12, [0.22, 0.43, 0.12], &mut rng, |_, _| None);
-        if stage >= 3 {
-            m.surface = Surface::Plain;
-            for fruit in 0..4 {
-                let angle = fruit as f32 * std::f32::consts::FRAC_PI_2;
-                let radial = Vec3::new(angle.cos(), -0.12, angle.sin()).normalize();
-                let position = top + radial * (leaf_size * 1.35);
-                m.blob(position, Vec3::splat(0.065), false, 0.08, [0.85, 0.035, 0.075], &mut rng, |_, _| None);
+        match kind {
+            CropKind::RedBerry => {
+                let top = base + Vec3::Y * (0.16 + stage as f32 * 0.14);
+                m.surface = Surface::Plain;
+                m.cylinder(base, top, 0.025, 0.018, 5, [0.25, 0.4, 0.12], &mut rng, false);
+                m.surface = Surface::Foliage;
+                let leaf_size = 0.1 + stage as f32 * 0.025;
+                m.blob(top, Vec3::new(leaf_size * 1.4, leaf_size, leaf_size * 1.2), false, 0.12, [0.22, 0.43, 0.12], &mut rng, |_, _| None);
+                if stage >= 3 {
+                    m.surface = Surface::Plain;
+                    for fruit in 0..4 {
+                        let angle = fruit as f32 * std::f32::consts::FRAC_PI_2;
+                        let radial = Vec3::new(angle.cos(), -0.12, angle.sin()).normalize();
+                        let position = top + radial * (leaf_size * 1.35);
+                        m.blob(position, Vec3::splat(0.065), false, 0.08, [0.85, 0.035, 0.075], &mut rng, |_, _| None);
+                    }
+                }
+            }
+            CropKind::Mushroom => {
+                let stem_height = 0.07 + stage as f32 * 0.09;
+                let top = base + Vec3::Y * stem_height;
+                m.surface = Surface::Plain;
+                m.cylinder(base, top, 0.025, 0.03, 5, [0.78, 0.73, 0.61], &mut rng, false);
+                let cap_radius = 0.055 + stage as f32 * 0.03;
+                m.blob(
+                    top + Vec3::Y * (cap_radius * 0.35),
+                    Vec3::new(cap_radius, cap_radius * 0.5, cap_radius),
+                    false,
+                    0.1,
+                    [0.55, 0.32, 0.16],
+                    &mut rng,
+                    |_, _| None,
+                );
             }
         }
     }
@@ -440,9 +464,12 @@ mod tests {
         for kind in DeployableKind::ALL {
             assert!(deployable_mesh(kind).vertex_count() > 0, "{kind:?}");
         }
-        for stage in 0..=3 {
-            assert!(crop_mesh(stage).vertex_count() > 0, "crop stage {stage}");
+        for kind in CropKind::ALL {
+            for stage in 0..=3 {
+                assert!(crop_mesh(kind, stage).vertex_count() > 0, "{kind:?} crop stage {stage}");
+            }
         }
-        assert!(crop_mesh(3).vertex_count() > crop_mesh(2).vertex_count(), "ripe crops need visible fruit geometry");
+        assert!(crop_mesh(CropKind::RedBerry, 3).vertex_count() > crop_mesh(CropKind::RedBerry, 2).vertex_count(), "ripe crops need visible fruit geometry");
+        assert_ne!(crop_mesh(CropKind::RedBerry, 1).positions, crop_mesh(CropKind::Mushroom, 1).positions);
     }
 }

@@ -248,4 +248,7 @@
     (id: "planter_box", name: "Planter Box", category: Deployable, stack: 1,
      description: "A raised garden bed. Place it outdoors, then use E with berry seeds selected. Rain waters the crop.",
      icon: (shape: "box", primary: (0.44, 0.31, 0.2), secondary: (0.28, 0.22, 0.15)), deploys: "planter_box"),
+    (id: "mushroom_spore", name: "Mushroom Spores", category: Resource, stack: 50,
+     description: "Plant in a rain-fed planter to grow edible mushrooms.",
+     icon: (shape: "berry", primary: (0.58, 0.34, 0.18), secondary: (0.86, 0.82, 0.7))),
 ]

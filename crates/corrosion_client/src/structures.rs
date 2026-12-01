@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use corrosion_gameplay::building::{Axis, BuildingId, Buildings, PieceKind, Slot, Tier};
-use corrosion_gameplay::deployables::{Deployable, DeployableId, DeployableKind};
+use corrosion_gameplay::deployables::{CropKind, Deployable, DeployableId, DeployableKind};
 use corrosion_gameplay::structures::StructureIndex;
 use corrosion_items::Inventory;
 use corrosion_network::ServerMessage;
@@ -54,7 +54,7 @@ impl ClientStructures {
 pub struct StructureMeshes {
     pub pieces: HashMap<(PieceKind, Tier), Handle<Mesh>>,
     pub deployables: HashMap<DeployableKind, Handle<Mesh>>,
-    crops: HashMap<u8, Handle<Mesh>>,
+    crops: HashMap<(CropKind, u8), Handle<Mesh>>,
     flame: Handle<Mesh>,
     flame_material: Handle<StandardMaterial>,
 }
@@ -76,7 +76,12 @@ fn build_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ma
         }
     }
     let deployables = DeployableKind::ALL.iter().map(|k| (*k, meshes.add(to_mesh(deployable_mesh(*k))))).collect();
-    let crops = (0..=3).map(|stage| (stage, meshes.add(to_mesh(crop_mesh(stage))))).collect();
+    let mut crops = HashMap::new();
+    for kind in CropKind::ALL {
+        for stage in 0..=3 {
+            crops.insert((kind, stage), meshes.add(to_mesh(crop_mesh(kind, stage))));
+        }
+    }
     commands.insert_resource(StructureMeshes {
         pieces,
         deployables,
@@ -268,7 +273,7 @@ fn sync_views(
             }
             if d.kind == DeployableKind::PlanterBox
                 && let Some(crop) = d.crop
-                && let Some(mesh) = meshes.crops.get(&crop.stage())
+                && let Some(mesh) = meshes.crops.get(&(crop.kind, crop.stage()))
             {
                 ec.with_child((Mesh3d(mesh.clone()), MeshMaterial3d(material.0.clone()), Transform::from_xyz(0.0, 0.36, 0.0)));
             }

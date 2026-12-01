@@ -188,26 +188,50 @@ pub const BARREL_SIP: f32 = 25.0;
 pub const STATION_RADIUS: f32 = 4.0;
 /// A berry crop reaches harvest after two minutes of watered growth.
 pub const BERRY_GROWTH_SECS: f32 = 120.0;
+pub const MUSHROOM_GROWTH_SECS: f32 = 150.0;
 /// A planter collects rain like a shallow barrel.
 pub const PLANTER_RAIN_RATE: f32 = 0.25;
 pub const PLANTER_WATER_CAPACITY: f32 = 30.0;
 pub const PLANTER_WATER_USE_RATE: f32 = 0.04;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CropKind {
     RedBerry,
+    Mushroom,
 }
 
 impl CropKind {
+    pub const ALL: [CropKind; 2] = [CropKind::RedBerry, CropKind::Mushroom];
+
     pub fn seed_item(self) -> &'static str {
         match self {
             CropKind::RedBerry => "berry_seed",
+            CropKind::Mushroom => "mushroom_spore",
+        }
+    }
+
+    pub fn from_seed_item(item: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.seed_item() == item)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            CropKind::RedBerry => "red berries",
+            CropKind::Mushroom => "mushrooms",
+        }
+    }
+
+    pub fn growth_secs(self) -> f32 {
+        match self {
+            CropKind::RedBerry => BERRY_GROWTH_SECS,
+            CropKind::Mushroom => MUSHROOM_GROWTH_SECS,
         }
     }
 
     pub fn harvest(self) -> [(&'static str, u16); 2] {
         match self {
             CropKind::RedBerry => [("red_berries", 6), ("berry_seed", 2)],
+            CropKind::Mushroom => [("mushroom", 4), ("mushroom_spore", 2)],
         }
     }
 }
@@ -227,11 +251,12 @@ impl CropState {
 
     /// Growth stage 0–3; stage 3 is ready to harvest.
     pub fn stage(self) -> u8 {
-        if self.growth_secs >= BERRY_GROWTH_SECS {
+        let duration = self.kind.growth_secs();
+        if self.growth_secs >= duration {
             3
-        } else if self.growth_secs >= BERRY_GROWTH_SECS * 2.0 / 3.0 {
+        } else if self.growth_secs >= duration * 2.0 / 3.0 {
             2
-        } else if self.growth_secs >= BERRY_GROWTH_SECS / 3.0 {
+        } else if self.growth_secs >= duration / 3.0 {
             1
         } else {
             0
@@ -255,13 +280,14 @@ impl CropState {
         if !self.moisture.is_finite() {
             self.moisture = 0.0;
         }
-        self.growth_secs = self.growth_secs.clamp(0.0, BERRY_GROWTH_SECS);
+        let growth_duration = self.kind.growth_secs();
+        self.growth_secs = self.growth_secs.clamp(0.0, growth_duration);
         self.moisture = self.moisture.clamp(0.0, PLANTER_WATER_CAPACITY);
         let rain = if rain.is_finite() { rain.clamp(0.0, 1.0) } else { 0.0 };
         self.moisture = (self.moisture + rain * PLANTER_RAIN_RATE * dt).min(PLANTER_WATER_CAPACITY);
-        if self.moisture > 0.0 && self.growth_secs < BERRY_GROWTH_SECS {
+        if self.moisture > 0.0 && self.growth_secs < growth_duration {
             let grown = dt.min(self.moisture / PLANTER_WATER_USE_RATE);
-            self.growth_secs = (self.growth_secs + grown).min(BERRY_GROWTH_SECS);
+            self.growth_secs = (self.growth_secs + grown).min(growth_duration);
             self.moisture = (self.moisture - grown * PLANTER_WATER_USE_RATE).max(0.0);
         }
         old_stage != self.stage()
@@ -494,6 +520,21 @@ mod tests {
         assert!(crop.advance(40.0, 1.0));
         assert!(crop.ready());
         assert_eq!(crop.kind.harvest(), [("red_berries", 6), ("berry_seed", 2)]);
+    }
+
+    #[test]
+    fn mushroom_spores_grow_in_rain_and_return_spores() {
+        let mut crop = CropState::new(CropKind::Mushroom);
+        assert_eq!(CropKind::from_seed_item("mushroom_spore"), Some(CropKind::Mushroom));
+        assert!(!crop.advance(60.0, 0.0));
+        assert_eq!(crop.growth_secs, 0.0, "dry spores should not grow");
+        assert!(crop.advance(50.0, 1.0));
+        assert_eq!(crop.stage(), 1);
+        assert!(crop.advance(50.0, 1.0));
+        assert_eq!(crop.stage(), 2);
+        assert!(crop.advance(50.0, 1.0));
+        assert!(crop.ready());
+        assert_eq!(crop.kind.harvest(), [("mushroom", 4), ("mushroom_spore", 2)]);
     }
 
     #[test]

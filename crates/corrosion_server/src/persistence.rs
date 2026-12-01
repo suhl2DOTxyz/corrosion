@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 /// Current save format version. Bump and add a migration step when the
 /// meaning of existing fields changes.
-pub const SAVE_VERSION: u32 = 5;
+pub const SAVE_VERSION: u32 = 6;
 
 /// Persistent state of one player (online or offline).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
