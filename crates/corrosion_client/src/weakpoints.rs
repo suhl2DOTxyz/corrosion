@@ -97,16 +97,16 @@ fn update_markers(
         if let Some(entity) = current.get(id) {
             if let Ok((_, mut marker, mut transform)) = markers.get_mut(*entity) {
                 marker.index = *index;
-                transform.translation = point.position + point.normal * 0.025;
+                transform.translation = point.visual_position;
                 transform.rotation = Quat::from_rotation_arc(Vec3::Z, point.normal);
             }
             entities.0.insert(*id, *entity);
         } else {
             let mut parent = commands.spawn((
                 WeakpointMarker { id: *id, index: *index, class: *class },
-                Transform::from_translation(point.position + point.normal * 0.025)
+                Transform::from_translation(point.visual_position)
                     .with_rotation(Quat::from_rotation_arc(Vec3::Z, point.normal)),
-                Visibility::Inherited,
+                Visibility::Visible,
                 DespawnOnExit(AppState::InGame),
             ));
             parent.with_children(|p| {
@@ -124,6 +124,7 @@ fn update_markers(
                         Mesh3d(mesh.clone()),
                         MeshMaterial3d(material.clone()),
                         Transform::from_rotation(Quat::from_rotation_z(*angle)),
+                        Visibility::Visible,
                         NotShadowCaster,
                     ));
                 }

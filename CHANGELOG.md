@@ -6,19 +6,25 @@ this file only records what changed and when.
 
 ## 2026-12-01
 
+- **Developer workflow.** CORROSION GUI/autotest launches are run as background processes, not in
+  the foreground, to avoid taking over the developer's session; runs are allowed to exit before
+  any idle GUI remains.
+
 - **1080p Low performance recheck.** After weakpoints and farming were added, the full release
   autotest still passes at 1920×1080 Low (55.4 FPS average, 25.9 FPS p5; performance power profile,
-  1920×1080 screenshot). The p5 is below the 30 FPS target and needs a follow-up profiling pass.
+  1920×1080 screenshot). The 5th percentile is below the 30 FPS target. A temporary weakpoint-scan
+  throttle was tested in background mode but no reliable final metric was captured, so it was reverted.
 
 - **Harvest weakpoints.** Trees and mineable rocks have eight stable, rotating target locations; a
   server-confirmed hit within 0.28 m doubles tool damage. The current index is saved in `NodeStates`,
   included in the world snapshot and broadcast after every hit (protocol v9). Markers appear only
   after a hit: red Xs on tree trunks, white glints on rocks. Verified by a real-UDP test (weak vs
-  normal damage and late-join synchronization), 207 workspace tests and clean Clippy. The focused
+  normal damage and late-join synchronization), 234 workspace tests and clean Clippy. The focused
   visual autotest confirms hidden-before/visible-after behavior; inspected
   `target/weakpoint-glint-final/02_weakpoint_tree.png` and
   `target/weakpoint-glint-final/04_weakpoint_rock_glint.png`. Ray hits are projected through the
-  forgiving interaction collider to the true surface before matching.
+  forgiving interaction collider to the true surface before matching. Tree X anchors follow the
+  rendered trunk radius (including the cactus collider offset) to avoid visible gaps.
 
 - **Rain-fed berry and mushroom farming.** Added server-authoritative berry seeds and mushroom
   spores, four-stage crop growth, species-specific harvest rewards and staged planter meshes. Save

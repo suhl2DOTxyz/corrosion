@@ -7,9 +7,9 @@ _Last updated: 2026-12-01 (Phases 1–8 complete; multiplayer features and shore
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ all 207 tests pass (incl. 17 real-UDP client/server integration tests) |
+| `cargo test --workspace` | ✅ all 234 tests pass (incl. 17 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
-| `corrosion --autotest DIR` | ✅ Full run passes at 1600×900 Medium (40.0 FPS average, 30.3 FPS p5) and 1920×1080 Low (55.4 average, 25.9 p5). The Low p5 is below the 30 FPS target; both runs captured 31 screenshots. |
+| `corrosion --autotest DIR` | ✅ Full run passes at 1600×900 Medium (40.0 FPS average, 30.3 FPS p5) and 1920×1080 Low (55.4 average, 25.9 p5). Low p5 is below the 30 FPS target; both runs captured 31 screenshots. |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
 
 ## Environment used
@@ -430,7 +430,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 ```sh
 cd ~/Documents/corrosion
 cargo build                                  # debug build (deps optimised)
-cargo test --workspace                       # 207 tests incl. UDP integration tests
+cargo test --workspace                       # 234 tests incl. UDP integration tests
 cargo clippy --workspace --all-targets
 cargo run                                    # play
 ./target/debug/corrosion --autotest /tmp/at  # end-to-end checks + screenshots, exit code = result

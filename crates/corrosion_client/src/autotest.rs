@@ -496,7 +496,11 @@ fn nearest_tree(world: &GameWorld, from: Vec3) -> Option<WorldObject> {
     let mut best: Option<(f32, WorldObject)> = None;
     world.objects.for_each_in(from - Vec3::splat(160.0), from + Vec3::splat(160.0), |o| {
         let next_marker = (corrosion_world::objects::default_weakpoint_index(o.id) + 1) % corrosion_world::objects::WEAKPOINT_COUNT;
-        if o.kind.class() == ObjectClass::Tree && o.position.y > 1.0 && next_marker < 4 {
+        if o.kind.class() == ObjectClass::Tree
+            && o.kind != corrosion_world::objects::ObjectKind::Cactus
+            && o.position.y > 1.0
+            && next_marker < 4
+        {
             let d = o.position.distance(from);
             if best.is_none_or(|b| d < b.0) {
                 best = Some((d, *o));

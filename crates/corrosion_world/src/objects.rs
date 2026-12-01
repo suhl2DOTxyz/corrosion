@@ -171,7 +171,10 @@ pub const WEAKPOINT_COUNT: u8 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ObjectWeakpoint {
+    /// Hit target on the authoritative collision surface.
     pub position: Vec3,
+    /// Visual anchor on the rendered model surface.
+    pub visual_position: Vec3,
     pub normal: Vec3,
 }
 
@@ -192,9 +195,29 @@ impl WorldObject {
                 let i = index % WEAKPOINT_COUNT;
                 let angle = phase + (i % 4) as f32 * std::f32::consts::FRAC_PI_2;
                 let normal = Vec3::new(angle.cos(), 0.0, angle.sin());
-                let level = if i < 4 { 0.12 } else { 0.22 };
+                let level = match self.kind {
+                    // Cactus meshes start at the object origin, while their collider base is offset down.
+                    ObjectKind::Cactus if i < 4 => 0.25,
+                    ObjectKind::Cactus => 0.45,
+                    _ if i < 4 => 0.12,
+                    _ => 0.22,
+                };
+                let center = base + Vec3::Y * (height * level);
+                let local_y = ((center.y - self.position.y) / self.scale.max(0.01)).max(0.0);
+                let scale = self.scale;
+                let visible_radius = match self.kind {
+                    ObjectKind::PineTree | ObjectKind::SnowPine => (0.32 - 0.1 * (local_y / 3.0).clamp(0.0, 1.0)) * scale,
+                    ObjectKind::OakTree | ObjectKind::AutumnOak => (0.45 - 0.15 * (local_y / 3.8).clamp(0.0, 1.0)) * scale,
+                    ObjectKind::BirchTree | ObjectKind::AutumnBirch => (0.2 - 0.1 * (local_y / 7.5).clamp(0.0, 1.0)) * scale,
+                    ObjectKind::DeadTree => (0.3 - 0.18 * (local_y / 6.0).clamp(0.0, 1.0)) * scale,
+                    ObjectKind::SwampTree => (0.6 - 0.22 * (local_y / 4.5).clamp(0.0, 1.0)) * scale,
+                    ObjectKind::Cactus => (0.3 - 0.03 * (local_y / 3.2).clamp(0.0, 1.0)) * scale,
+                    ObjectKind::PalmTree => (0.28 - 0.1 * (local_y / 7.0).clamp(0.0, 1.0)) * scale,
+                    _ => radius,
+                };
                 Some(ObjectWeakpoint {
-                    position: base + Vec3::Y * (height * level) + normal * (radius + 0.025),
+                    position: center + normal * (radius + 0.025),
+                    visual_position: center + normal * (visible_radius + 0.06),
                     normal,
                 })
             }
@@ -206,7 +229,8 @@ impl WorldObject {
                 let angle = phase + i as f32 * 2.399_963_1;
                 let horizontal = (1.0 - y * y).sqrt();
                 let normal = Vec3::new(angle.cos() * horizontal, y, angle.sin() * horizontal);
-                Some(ObjectWeakpoint { position: center + normal * (radius + 0.025), normal })
+                let position = center + normal * (radius + 0.025);
+                Some(ObjectWeakpoint { position, visual_position: position, normal })
             }
             _ => None,
         }
@@ -431,7 +455,7 @@ mod tests {
     fn weakpoints_are_stable_and_lie_on_object_surfaces() {
         let tree = WorldObject {
             id: ObjectId::new(ChunkCoord::new(2, 3), 9),
-            kind: ObjectKind::OakTree,
+            kind: ObjectKind::BirchTree,
             position: Vec3::new(10.0, 4.0, -5.0),
             yaw: 0.0,
             scale: 1.1,
@@ -442,11 +466,16 @@ mod tests {
         let second = tree.weakpoint(1).unwrap();
         assert!(first.position.distance(second.position) > 0.3);
         assert!(tree.collider().unwrap().distance_to(first.position) < 0.04);
+        assert!(first.position.distance(first.visual_position) < 0.1, "visual marker should sit against the narrow birch trunk");
         assert!((first.normal.length() - 1.0).abs() < 1e-5);
 
         let rock = WorldObject { kind: ObjectKind::StoneNode, ..tree };
         let spot = rock.weakpoint(5).unwrap();
         assert!(rock.collider().unwrap().distance_to(spot.position) < 0.04);
+
+        let cactus = WorldObject { kind: ObjectKind::Cactus, ..tree };
+        let cactus_spot = cactus.weakpoint(0).unwrap();
+        assert!(cactus_spot.visual_position.y > cactus.position.y, "cactus marker should remain above the model base");
     }
 
     #[test]
