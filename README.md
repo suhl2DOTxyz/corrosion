@@ -50,8 +50,9 @@ headless dedicated server.
   thunderstorms with lightning and thunder, fog banks and wind. Rain soaks and chills you
   unless you are under a roof, and leaves the ground and buildings wet
 - Sky dome with sun, moon, stars, sunsets and weather-lit clouds; day/night lighting,
-  distance fog, sea surface and underwater fog
-- Persistent, versioned, crash-safe world saves (players, inventories, depleted nodes)
+  distance fog, animated sea with shallow-water color and shoreline foam, and underwater fog
+- Persistent, versioned, crash-safe world saves (players, inventories, buildings, deployables,
+  depleted nodes and dropped items)
 - Main menu, direct connect, settings (display, graphics, audio, mouse, key rebinding),
   pause menu, death screen, F3 debug overlay, F12 screenshots
 

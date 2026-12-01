@@ -8,7 +8,7 @@ use corrosion_gameplay::movement::MoveMode;
 use corrosion_network::{Channel, EntityKind, EntityState, NetId, ServerMessage, anim};
 
 use crate::net::{broadcast, send};
-use crate::persistence::{PlayerRecord, SAVE_VERSION, SaveData, write_save};
+use crate::persistence::{DroppedItemRecord, PlayerRecord, SAVE_VERSION, SaveData, write_save};
 use crate::state::*;
 
 /// Players are replicated within this radius.
@@ -52,6 +52,26 @@ pub fn tick_world(
                 commands.entity(e).despawn();
             }
         }
+    }
+}
+
+/// Restores saved ground items before the server accepts clients.
+pub fn spawn_saved_drops(mut commands: Commands, mut state: ResMut<ServerState>) {
+    for saved in std::mem::take(&mut state.saved_drops) {
+        if !saved.remaining_lifetime.is_finite()
+            || saved.remaining_lifetime <= 0.0
+            || !saved.position.is_finite()
+            || saved.stack.count == 0
+        {
+            continue;
+        }
+        let net_id = state.alloc_net_id();
+        commands.spawn(DroppedItem {
+            net_id,
+            stack: saved.stack,
+            position: saved.position,
+            expires: state.clock + saved.remaining_lifetime,
+        });
     }
 }
 
@@ -156,7 +176,11 @@ pub fn replicate(
 }
 
 /// Builds the save from the server state and online players.
-pub fn build_save(state: &ServerState, players: &Query<(&ServerPlayer, &Body, &PlayerVitals, &PlayerInv, &PlayerCrafting, Has<Dead>)>) -> SaveData {
+pub fn build_save(
+    state: &ServerState,
+    players: &Query<(&ServerPlayer, &Body, &PlayerVitals, &PlayerInv, &PlayerCrafting, Has<Dead>)>,
+    dropped: &Query<&DroppedItem>,
+) -> SaveData {
     let mut all = state.offline_players.clone();
     for (p, body, vitals, inv, crafting, dead) in players.iter() {
         all.insert(
@@ -186,12 +210,31 @@ pub fn build_save(state: &ServerState, players: &Query<(&ServerPlayer, &Body, &P
         deployables: state.deployables.values().cloned().collect(),
         next_deployable: state.next_deployable,
         worldgen: corrosion_world::WORLDGEN_VERSION,
+        dropped_items: dropped
+            .iter()
+            .filter_map(|d| {
+                let remaining_lifetime = d.expires - state.clock;
+                (remaining_lifetime.is_finite()
+                    && remaining_lifetime > 0.0
+                    && d.position.is_finite()
+                    && d.stack.count > 0)
+                    .then_some(DroppedItemRecord {
+                        stack: d.stack,
+                        position: d.position,
+                        remaining_lifetime,
+                    })
+            })
+            .collect(),
     }
 }
 
-pub fn save_now(state: &ServerState, players: &Query<(&ServerPlayer, &Body, &PlayerVitals, &PlayerInv, &PlayerCrafting, Has<Dead>)>) {
+pub fn save_now(
+    state: &ServerState,
+    players: &Query<(&ServerPlayer, &Body, &PlayerVitals, &PlayerInv, &PlayerCrafting, Has<Dead>)>,
+    dropped: &Query<&DroppedItem>,
+) {
     let started = std::time::Instant::now();
-    let data = build_save(state, players);
+    let data = build_save(state, players, dropped);
     match write_save(&state.config.save_dir, &data) {
         Ok(()) => info!(
             "World saved to {} ({} players, {} depleted nodes) in {:?}",
@@ -207,11 +250,12 @@ pub fn save_now(state: &ServerState, players: &Query<(&ServerPlayer, &Body, &Pla
 pub fn autosave(
     mut state: ResMut<ServerState>,
     players: Query<(&ServerPlayer, &Body, &PlayerVitals, &PlayerInv, &PlayerCrafting, Has<Dead>)>,
+    dropped: Query<&DroppedItem>,
 ) {
     let interval = state.config.autosave_secs as f64;
     if interval > 0.0 && state.clock - state.last_save >= interval {
         state.last_save = state.clock;
-        save_now(&state, &players);
+        save_now(&state, &players, &dropped);
     }
 }
 
@@ -220,6 +264,7 @@ pub fn handle_shutdown(
     signal: Res<ShutdownSignal>,
     state: Res<ServerState>,
     players: Query<(&ServerPlayer, &Body, &PlayerVitals, &PlayerInv, &PlayerCrafting, Has<Dead>)>,
+    dropped: Query<&DroppedItem>,
     mut server: ResMut<RenetServer>,
     mut exit: MessageWriter<AppExit>,
     mut done: Local<bool>,
@@ -230,6 +275,6 @@ pub fn handle_shutdown(
     *done = true;
     info!("Shutting down: saving world");
     broadcast(&mut server, Channel::Reliable, &ServerMessage::Notice("Server is shutting down".into()));
-    save_now(&state, &players);
+    save_now(&state, &players, &dropped);
     exit.write(AppExit::Success);
 }

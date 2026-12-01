@@ -13,14 +13,14 @@ use corrosion_gameplay::building::Buildings;
 use corrosion_gameplay::deployables::Deployable;
 use corrosion_gameplay::gathering::NodeStates;
 use corrosion_gameplay::survival::Vitals;
-use corrosion_items::{CraftQueue, PlayerInventory, RecipeId};
+use corrosion_items::{CraftQueue, ItemStack, PlayerInventory, RecipeId};
 use corrosion_shared::Vec3;
 use corrosion_world::WorldSettings;
 use serde::{Deserialize, Serialize};
 
 /// Current save format version. Bump and add a migration step when the
 /// meaning of existing fields changes.
-pub const SAVE_VERSION: u32 = 2;
+pub const SAVE_VERSION: u32 = 3;
 
 /// Persistent state of one player (online or offline).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -42,6 +42,14 @@ pub struct PlayerRecord {
     /// Seconds played in total.
     #[serde(default)]
     pub play_time: f64,
+}
+
+/// A stack left on the ground, persisted with its remaining world-clock lifetime.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DroppedItemRecord {
+    pub stack: ItemStack,
+    pub position: Vec3,
+    pub remaining_lifetime: f64,
 }
 
 /// Everything persisted about a world.
@@ -66,6 +74,9 @@ pub struct SaveData {
     /// World generator that produced the object ids in `nodes` (saves without it are 1).
     #[serde(default = "worldgen_v1")]
     pub worldgen: u32,
+    /// Added in version 3; old saves have no persisted ground loot.
+    #[serde(default)]
+    pub dropped_items: Vec<DroppedItemRecord>,
 }
 
 fn worldgen_v1() -> u32 {
@@ -225,6 +236,11 @@ mod tests {
             deployables: Vec::new(),
             next_deployable: 0,
             worldgen: corrosion_world::WORLDGEN_VERSION,
+            dropped_items: vec![DroppedItemRecord {
+                stack: ItemStack::new(reg.expect_id("stone"), 4),
+                position: Vec3::new(4.0, 5.0, 6.0),
+                remaining_lifetime: 123.0,
+            }],
         }
     }
 
@@ -239,6 +255,7 @@ mod tests {
         assert_eq!(back.players, data.players);
         assert_eq!(back.nodes.damaged, data.nodes.damaged);
         assert_eq!(back.nodes.depleted, data.nodes.depleted);
+        assert_eq!(back.dropped_items, data.dropped_items);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -266,6 +283,7 @@ mod tests {
         assert_eq!(data.version, SAVE_VERSION);
         assert_eq!(data.world.seed, 9);
         assert!(data.buildings.buildings.is_empty() && data.deployables.is_empty());
+        assert!(data.dropped_items.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -229,6 +229,22 @@ fn find_biome_targets(world: &GameWorld) -> Vec<(Biome, Vec3)> {
             z += step;
         }
     }
+    // A beach with open sea to the north (-Z), for the shoreline screenshot.
+    let water = corrosion_shared::WATER_LEVEL;
+    'beach: for zi in 4..(size / 8.0) as i32 - 4 {
+        for xi in 4..(size / 8.0) as i32 - 4 {
+            let (x, z) = (xi as f32 * 8.0, zi as f32 * 8.0);
+            let h = g.ground_height(x, z);
+            if (0.4..1.6).contains(&(h - water))
+                && g.ground_height(x, z - 10.0) < water - 0.3
+                && g.ground_height(x, z - 40.0) < water - 3.0
+                && !g.ruins().clear_ground(x, z)
+            {
+                out.push((Biome::Coastal, Vec3::new(x, h, z)));
+                break 'beach;
+            }
+        }
+    }
     out
 }
 
@@ -805,6 +821,11 @@ fn drive(
             if (s - 13) % 2 == 0 {
                 send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", target.x, target.z)));
                 look.pitch = -0.08;
+                if biome == Biome::Coastal {
+                    // Face the sea.
+                    look.yaw = 0.0;
+                    look.pitch = -0.18;
+                }
                 next_step(&mut at);
             } else if (loaded && at.timer > 2.0) || at.timer > 20.0 {
                 info!("AUTOTEST at {:?} {}", biome, motor.state.position);

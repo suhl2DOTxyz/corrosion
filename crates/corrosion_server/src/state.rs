@@ -19,7 +19,7 @@ use corrosion_world::store::{ObjectStore, WorldCollision};
 use corrosion_world::{WorldGen, WorldSettings};
 
 use crate::config::ServerConfig;
-use crate::persistence::PlayerRecord;
+use crate::persistence::{DroppedItemRecord, PlayerRecord};
 
 /// The authoritative world.
 #[derive(Resource)]
@@ -40,6 +40,8 @@ pub struct ServerState {
     pub weather_override: Option<corrosion_gameplay::weather::Weather>,
     /// Players that are not online right now, keyed by identity hex.
     pub offline_players: HashMap<String, PlayerRecord>,
+    /// Ground items restored from the save during startup.
+    pub saved_drops: Vec<DroppedItemRecord>,
     pub clients: HashMap<ClientId, Entity>,
     pub next_net_id: u32,
     pub last_save: f64,
@@ -78,6 +80,7 @@ impl ServerState {
             weather: Default::default(),
             weather_override: None,
             offline_players: HashMap::new(),
+            saved_drops: Vec::new(),
             clients: HashMap::new(),
             next_net_id: 1,
             last_save: 0.0,

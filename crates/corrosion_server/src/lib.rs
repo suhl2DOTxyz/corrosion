@@ -43,6 +43,7 @@ impl Plugin for ServerPlugin {
         app.init_resource::<PendingConnections>()
             .add_message::<Incoming>()
             .add_observer(net::on_server_event)
+            .add_systems(Startup, world::spawn_saved_drops)
             .add_systems(PreUpdate, (net::process_connections, net::receive_messages).chain().after(RenetReceive))
             .add_systems(
                 Update,
@@ -102,6 +103,7 @@ pub fn load_state(config: ServerConfig) -> Result<ServerState, String> {
                 );
             }
             state.offline_players = save.players;
+            state.saved_drops = save.dropped_items;
             state.buildings = save.buildings;
             for b in &mut state.buildings.buildings {
                 b.update_stability();
@@ -279,6 +281,7 @@ mod worldgen_tests {
             deployables: Vec::new(),
             next_deployable: 0,
             worldgen: corrosion_world::WORLDGEN_VERSION,
+            dropped_items: Vec::new(),
         };
         assert_eq!(save.worldgen, corrosion_world::WORLDGEN_VERSION);
         persistence::write_save(&dir, &save).unwrap();

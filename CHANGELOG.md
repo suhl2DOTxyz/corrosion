@@ -6,6 +6,18 @@ this file only records what changed and when.
 
 ## 2026-12-01
 
+- **Dropped-item persistence.** Save format v3 now retains each ground stack, position and
+  remaining world-clock lifetime; unexpired drops are restored before clients connect, while
+  v1/v2 saves migrate with no drops. A real-UDP restart regression test was confirmed failing
+  before the fix and passing after it. Verified: all 203 workspace tests pass and Clippy is clean.
+
+- **Shallow water and shoreline foam.** `water.rs` bakes a 1024² depth map on a background
+  thread per world; `water.wesl` uses it for turquoise shallows and animated surf foam. Added a
+  coastal autotest view and retained the baked image when recreating the sea material on re-entry.
+  The depth-map test covers offshore, inland and shallow-water values. Verified: clippy clean,
+  192 workspace tests pass, and the full autotest passes; coastal screenshot visibly shows foam.
+  Updated the local cheatsheet's crate map to include the existing `corrosion-master` binary.
+
 - **Walls shield building pieces from blasts.** A piece only takes explosive damage when no
   other piece is between it and the charge (`Shape::closest_point` in
   `corrosion_world::collision`, used by `server/combat.rs`). The explosives integration test

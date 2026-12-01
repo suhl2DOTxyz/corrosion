@@ -1,15 +1,15 @@
 # CORROSION — Development Status
 
-_Last updated: 2026-12-01 (Phases 1–8 complete; now adding multiplayer features and polish)_
+_Last updated: 2026-12-01 (Phases 1–8 complete; multiplayer features and shoreline polish)_
 
 ## Build status
 
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ 191 tests pass (incl. 15 real-UDP client/server integration tests) |
+| `cargo test --workspace` | ✅ 203 tests pass (incl. 15 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
-| `corrosion --autotest DIR` | ✅ all end-to-end checks pass (base, fire, wildlife, weather, ruins, trader, map, biomes); ~53–54 FPS average on integrated graphics |
+| `corrosion --autotest DIR` | ✅ all end-to-end checks pass, including the coastal view; 50.8 FPS average, 26.7 FPS 5th percentile on integrated graphics |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
 
 ## Environment used
@@ -75,7 +75,8 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   deployables; shared obstruction test.
 - Server: Build/Upgrade/Demolish/Rotate (building plan / hammer required), Deploy, doors,
   container sessions with range checks, burning/smelting ticks, crafting stations, campfire
-  warmth, sleeping-bag respawn. Saves v2 (buildings + deployables), v1 saves migrate.
+  warmth, sleeping-bag respawn. Saves v3 (buildings, deployables and unexpired dropped
+  items); v1/v2 saves migrate with an empty ground-item list.
 - Client: piece/deployable meshes per tier (sticks, planks, bricks, rusty sheets), live ghost
   preview (green/red) using the shared validation, R rotate, RMB piece menu, hammer menu,
   container screen (drag & drop + shift-click between container and inventory, light fires),
@@ -108,6 +109,10 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   autosave + graceful shutdown, versioned crash-safe RON saves with backup and migration hook.
 - Client: connect flow (single player or direct IP), snapshot interpolation of remote players
   (animated low-poly figures) and dropped items, disconnect handling.
+- Dropped items retain their stack, position and remaining world-clock lifetime across server
+  restarts; restoration happens before clients connect. Save v3 migrates v1/v2 with an empty
+  ground-item list. Real-UDP integration test covers the drop → shutdown → restart → replication
+  path; expired and invalid records are ignored.
 
 ### Visual pass ✅
 - Terrain shader (`crates/corrosion_client/src/shaders/terrain.wesl`, embedded in the binary):
@@ -174,7 +179,10 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - Sea (`water.rs` + `water.wesl`, ExtendedMaterial so PBR glints, shadows and fog still apply):
   four deep-water swell waves (dispersion-correct speeds) leaning with the wind plus two
   drifting noise ripple layers, Fresnel opacity, sky reflection from the sky dome colours,
-  choppier and duller in storms, waves fade with distance to avoid shimmer.
+  choppier and duller in storms, waves fade with distance to avoid shimmer. A 1024² depth
+  map is baked off-thread per world: shallows turn turquoise and animated, noise-broken surf
+  bands and a waterline edge add foam; the coastal autotest captures an open-sea view. The
+  completed map is reused if the same world is re-entered.
 - Measured in the autotest: ~46–48 FPS avg (includes a heavy storm; busy machine, debug build).
 
 ### Multiplayer hosting ✅
@@ -376,7 +384,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 - Each building piece is its own entity (batched by Bevy); very large bases may need merged meshes.
 - Models are still low-poly (now textured); trees use leaf-textured blobs, not alpha cards.
-- No shoreline foam or underwater caustics yet; reflections show the sky only (not terrain).
+- No underwater caustics yet; reflections show the sky only (not terrain).
 - Server logs printed before the log plugin starts (world load messages) are not shown.
 
 ## Next tasks

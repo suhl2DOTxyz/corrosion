@@ -458,6 +458,43 @@ fn build_lock_and_persist_a_base() {
 }
 
 #[test]
+fn dropped_items_survive_server_restart() {
+    use corrosion_items::{ContainerId, SlotRef};
+
+    let reg = ItemRegistry::builtin();
+    let save = temp_save("dropped-persistence");
+    let cfg = config(save.clone());
+    let mut server = EmbeddedServer::start(cfg.clone()).expect("server starts");
+    let identity = [0xD6; 16];
+    let mut first = TestClient::connect(server.addr, "Dropper", identity);
+    first.wait_for_welcome();
+
+    first.send(&ClientMessage::Inventory(InventoryAction::Drop {
+        slot: SlotRef::new(ContainerId::Hotbar, 0),
+        amount: 1,
+    }));
+    first.pump(Duration::from_millis(500));
+    let rock = reg.expect_id("hand_rock");
+    assert!(first.entity_kinds.values().any(|kind| matches!(kind, EntityKind::DroppedItem { item, count: 1 } if *item == rock)),
+        "starter hand rock did not appear on the ground: {:?}", first.entity_kinds);
+
+    first.transport.disconnect();
+    drop(first);
+    std::thread::sleep(Duration::from_millis(150));
+    server.stop();
+
+    let server = EmbeddedServer::start(cfg).expect("server restarts");
+    let mut second = TestClient::connect(server.addr, "Dropper", identity);
+    second.wait_for_welcome();
+    second.pump(Duration::from_millis(500));
+    assert!(second.entity_kinds.values().any(|kind| matches!(kind, EntityKind::DroppedItem { item, count: 1 } if *item == rock)),
+        "ground item was lost across restart: {:?}", second.entity_kinds);
+
+    drop(server);
+    let _ = std::fs::remove_dir_all(&save);
+}
+
+#[test]
 fn connect_gather_replicate_and_persist() {
     let reg = ItemRegistry::builtin();
     let save = temp_save("main");
