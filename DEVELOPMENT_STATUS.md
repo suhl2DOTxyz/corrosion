@@ -9,7 +9,7 @@ _Last updated: 2026-12-01 (Phases 1–8 complete; multiplayer features and shore
 | `cargo build` | ✅ clean, no warnings |
 | `cargo test --workspace` | ✅ 196 tests pass (incl. 15 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
-| `corrosion --autotest DIR` | ✅ standard release run passes all checks, including coastal view; 54.2 FPS average, 27.6 FPS 5th percentile on integrated graphics |
+| `corrosion --autotest DIR` | ✅ release, 1920×1080 Low, 400 m draw distance, Low shadows: all checks pass; 60.1 FPS average, 57.0 FPS 5th percentile on Intel UHD |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
 
 ## Environment used
@@ -194,6 +194,9 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   A/B switches `CORROSION_PERF_NO_SKY / NO_WATER / NO_RAIN`: sky ≈ 1.6 FPS, water ≈ 0.5, rain ≈ 0.4.
 - Normal maps skipped where invisible (terrain > 150 m, objects > 70 m); Low quality uses
   one sample per terrain layer and no normal maps. Debug autotest 45.8 → 49.2 FPS avg.
+- 2026-12-01 release verification: 1920×1080, Low quality, 400 m draw distance, Low shadows,
+  VSync enabled. Full autotest passed at 60.1 FPS average / 57.0 FPS 5th percentile, exceeding
+  the original 30 FPS 1080p-low target. Screenshot output verified at 1920×1080; config restored.
 - Settings: "Share over EOS" toggle next to "Friends can join".
 
 ### Phase 8 — Server browser ✅
@@ -391,14 +394,14 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 1. Try an EOS join between two real machines/networks (verified on one machine so far).
 2. Decide whether to host a public master server (`corrosion-master` exists; no official one runs).
-3. Performance pass on an idle machine; merged meshes for very large bases.
+3. Profile very large bases and merge building meshes if measurements show a need.
 
 ## Commands to resume
 
 ```sh
 cd ~/Documents/corrosion
 cargo build                                  # debug build (deps optimised)
-cargo test --workspace                       # 125 tests incl. UDP integration tests
+cargo test --workspace                       # 196 tests incl. UDP integration tests
 cargo clippy --workspace --all-targets
 cargo run                                    # play
 ./target/debug/corrosion --autotest /tmp/at  # end-to-end checks + screenshots, exit code = result

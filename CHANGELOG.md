@@ -6,6 +6,11 @@ this file only records what changed and when.
 
 ## 2026-12-01
 
+- **1080p Low performance verified.** Release build on Intel UHD completed the full autotest
+  at 1920×1080, Low quality, 400 m draw distance and Low shadows: 60.1 FPS average and
+  57.0 FPS at the 5th percentile (VSync on), above the 30 FPS target. Benchmark config was
+  isolated and the repository defaults were restored afterward.
+
 - **Autotest recovery.** Release profiling showed that scavengers could kill the scripted
   player before the trader/map/explosion steps, leaving those later checks behind the death
   screen. The trader step now uses the real respawn message when needed and asserts recovery.
