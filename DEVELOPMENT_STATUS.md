@@ -7,9 +7,9 @@ _Last updated: 2026-12-01 (Phases 1–8 complete; multiplayer features and shore
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ all 234 tests pass (incl. 17 real-UDP client/server integration tests) |
+| `cargo test --workspace` | ✅ all 227 tests pass (incl. 17 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
-| `corrosion --autotest DIR` | ✅ Full run passes at 1600×900 Medium (40.0 FPS average, 30.3 FPS p5) and 1920×1080 Low (55.4 average, 25.9 p5). Low p5 is below the 30 FPS target; both runs captured 31 screenshots. |
+| `corrosion --autotest DIR` | ✅ Full run passes at 1600×900 Medium (40.0 FPS average, 30.3 FPS p5) and 1920×1080 Low (55.4 average, 25.9 p5). With sky/rain/water/viewmodel toggled off, Low p5 rises to 37.5. |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
 
 ## Environment used
@@ -220,6 +220,9 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - 2026-12-01 release verification: 1920×1080, Low quality, 400 m draw distance, Low shadows,
   VSync enabled. Full autotest passed at 60.1 FPS average / 57.0 FPS 5th percentile, exceeding
   the original 30 FPS 1080p-low target. Screenshot output verified at 1920×1080; config restored.
+- Post-feature 1080p Low run passes at 55.4 average / 25.9 p5; turning off sky, rain, water and the
+  viewmodel together raises p5 to 37.5 (55.6 average). Profile these toggles individually before
+  deciding which Low-preset reductions preserve the most gameplay/visual quality.
 - Settings: "Share over EOS" toggle next to "Friends can join".
 
 ### Phase 8 — Server browser ✅
@@ -413,6 +416,8 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 - No underwater caustics yet; reflections show the sky only (not terrain).
 - The latest 1080p Low release autotest averages 55.4 FPS but has a 25.9 FPS 5th percentile,
   below the original 30 FPS target; profile spikes and optimize the main-thread/render bottleneck.
+- With sky/rain/water/viewmodel disabled together, a full Low run measured 55.6 FPS average / 37.5 FPS
+  p5. The viewmodel-only comparison failed a berry-seed assertion and is inconclusive; keep held items enabled.
 - Server logs printed before the log plugin starts (world load messages) are not shown.
 - Netcode currently uses unsecure authentication: per-server identity keys restore player data
   but are not proof of identity. No remote admin authentication is available; keep cheats disabled
@@ -420,7 +425,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 ## Next tasks
 
-1. Profile the 1080p Low 5th-percentile frame-time regression; also profile very large bases and merge meshes if needed.
+1. Profile sky/rain/water/viewmodel separately to address the 1080p Low p5 below 30 FPS without disabling all of them.
 2. Add more crop varieties and tune farming growth/yield balance.
 3. Try an EOS join between two real machines/networks (verified on one machine so far).
 4. Decide whether to host a public master server (`corrosion-master` exists; no official one runs).
@@ -430,7 +435,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 ```sh
 cd ~/Documents/corrosion
 cargo build                                  # debug build (deps optimised)
-cargo test --workspace                       # 234 tests incl. UDP integration tests
+cargo test --workspace                       # 227 tests incl. UDP integration tests
 cargo clippy --workspace --all-targets
 cargo run                                    # play
 ./target/debug/corrosion --autotest /tmp/at  # end-to-end checks + screenshots, exit code = result
