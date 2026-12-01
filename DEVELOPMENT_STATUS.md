@@ -7,7 +7,7 @@ _Last updated: 2026-12-01 (Phases 1–8 complete; now adding multiplayer feature
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ 190 tests pass (incl. 15 real-UDP client/server integration tests) |
+| `cargo test --workspace` | ✅ 191 tests pass (incl. 15 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
 | `corrosion --autotest DIR` | ✅ all end-to-end checks pass (base, fire, wildlife, weather, ruins, trader, map, biomes); ~53–54 FPS average on integrated graphics |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
@@ -300,7 +300,9 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   surface and explodes after 5 s: 300 damage at the centre, full within 1 m, zero at 4 m.
 - New `DamageKind::Explosive`: one charge destroys a wooden wall, three a stone wall,
   eight a metal wall (unit test); metal doors resist like metal. Players and animals are
-  only hurt when no terrain, object or structure blocks the line to the blast.
+  only hurt when no terrain, object or structure blocks the line to the blast, and a
+  building piece only when no other piece is between it and the blast (walls shield the
+  rooms behind them; `Shape::closest_point`).
 - Protocol v7: `ChargeThrown`, `ChargeStuck`, `Explosion`. The client shows the tin with a
   blinking fuse, a flash of light, a fireball, a matte low-poly smoke cloud, a recorded
   explosion sound (audible to 160 m) and camera shake nearby.
@@ -372,8 +374,6 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 ## Known issues / limitations
 
-- Explosions are not occluded for building pieces (a charge damages every piece within 4 m,
-  including ones on the other side of a wall); players and animals are protected by walls.
 - Each building piece is its own entity (batched by Bevy); very large bases may need merged meshes.
 - Models are still low-poly (now textured); trees use leaf-textured blobs, not alpha cards.
 - No shoreline foam or underwater caustics yet; reflections show the sky only (not terrain).

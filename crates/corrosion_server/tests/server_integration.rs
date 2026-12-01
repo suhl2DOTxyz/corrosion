@@ -947,8 +947,18 @@ fn explosive_charges_breach_stone_but_not_through_walls() {
     let world = |l: Vec3| b0.origin + Vec3::new(l.x * b0.yaw.cos() + l.z * b0.yaw.sin(), l.y, -l.x * b0.yaw.sin() + l.z * b0.yaw.cos());
     a.send(&ClientMessage::Build { kind: PieceKind::Wall, aim: world(Vec3::new(1.4, 1.0, 0.0)), yaw: 0.0, rotation: 0 });
     a.pump(Duration::from_millis(400));
+    let wall = a.buildings[&b0.id.0].pieces.iter().find(|p| p.kind == PieceKind::Wall).map(|p| p.id).unwrap_or_else(|| panic!("no wall: {:?}", a.notices));
+    // A second room beyond the wall: within blast range, but shielded by the wall.
+    let side = world(Vec3::new(2.2, 0.0, 3.2));
+    a.send(&ClientMessage::Chat(format!("/tp {} {}", side.x, side.z)));
+    a.pump(Duration::from_millis(400));
+    a.send(&ClientMessage::Build { kind: PieceKind::Foundation, aim: world(Vec3::new(3.0, 0.0, 0.0)), yaw: 0.0, rotation: 0 });
+    a.pump(Duration::from_millis(300));
+    a.send(&ClientMessage::Build { kind: PieceKind::Wall, aim: world(Vec3::new(4.4, 1.0, 0.0)), yaw: 0.0, rotation: 0 });
+    a.pump(Duration::from_millis(400));
     let pieces = a.buildings[&b0.id.0].pieces.clone();
-    let wall = pieces.iter().find(|p| p.kind == PieceKind::Wall).map(|p| p.id).unwrap_or_else(|| panic!("no wall: {:?}", a.notices));
+    assert_eq!(pieces.len(), 4, "two foundations and two walls expected: {:?}", a.notices);
+    let far_wall = pieces.iter().find(|p| p.kind == PieceKind::Wall && p.id != wall).map(|p| p.id).unwrap();
     equip(&mut a, &reg, "hammer", 3);
     for p in &pieces {
         a.send(&ClientMessage::Upgrade { piece: p.id, tier: Tier::Stone });
@@ -967,7 +977,7 @@ fn explosive_charges_breach_stone_but_not_through_walls() {
     b.wait_for_welcome();
     b.send(&ClientMessage::Chat("/tp 0 0".into()));
     b.pump(Duration::from_millis(200));
-    at(&mut b, Vec3::new(3.3, 0.0, 0.0));
+    at(&mut b, Vec3::new(6.2, 0.0, 0.0));
     a.send(&ClientMessage::Chat("/give explosive_charge 3".into()));
     equip(&mut a, &reg, "explosive_charge", 4);
 
@@ -986,6 +996,9 @@ fn explosive_charges_breach_stone_but_not_through_walls() {
     let after_one = wall_health(&a);
     assert!(after_one.is_some_and(|h| h < start_health * 0.75), "one charge: wall {after_one:?} of {start_health}; notices {:?}", a.notices);
     assert_eq!(b.damage_taken, 0.0, "the blast went through the stone wall");
+    let behind: Vec<f32> = a.buildings[&b0.id.0].pieces.iter().filter(|p| p.id != wall && p.id != pieces[0].id).map(|p| p.health).collect();
+    let far = a.buildings[&b0.id.0].pieces.iter().find(|p| p.id == far_wall).map(|p| p.health);
+    assert_eq!(far, Some(Tier::Stone.max_health()), "the wall behind the wall was damaged (others behind: {behind:?})");
     assert_eq!(a.damage_taken, 0.0, "raider 5 m away was hurt");
 
     for _ in 0..2 {

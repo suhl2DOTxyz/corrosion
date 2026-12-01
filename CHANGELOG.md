@@ -6,6 +6,14 @@ this file only records what changed and when.
 
 ## 2026-12-01
 
+- **Walls shield building pieces from blasts.** A piece only takes explosive damage when no
+  other piece is between it and the charge (`Shape::closest_point` in
+  `corrosion_world::collision`, used by `server/combat.rs`). The explosives integration test
+  now has a second room behind the wall and checks it stays untouched (verified to fail
+  without the change).
+
+### Earlier: master server
+
 - **Internet server list.** New `corrosion-master` binary and `corrosion_network::master`
   protocol (heartbeats verified by querying the server back; padded requests, small replies,
   per-IP limits). `server.toml` `master_servers`, `client.toml` `[browser] master_servers`.

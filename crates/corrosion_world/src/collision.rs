@@ -23,22 +23,29 @@ pub enum Shape {
 }
 
 impl Shape {
-    /// Distance from `p` to the closest point of the shape (0 inside it).
+    /// The point of the shape closest to `p` (`p` itself when inside).
     /// Ramps are treated as their bounding box.
-    pub fn distance_to(&self, p: Vec3) -> f32 {
+    pub fn closest_point(&self, p: Vec3) -> Vec3 {
         match *self {
-            Shape::Sphere { center, radius } => (p.distance(center) - radius).max(0.0),
+            Shape::Sphere { center, radius } => {
+                let d = p - center;
+                if d.length() <= radius { p } else { center + d.normalize() * radius }
+            }
             Shape::Cylinder { base, radius, height } => {
-                let radial = (Vec3::new(p.x - base.x, 0.0, p.z - base.z).length() - radius).max(0.0);
-                let vertical = (base.y - p.y).max(p.y - base.y - height).max(0.0);
-                (radial * radial + vertical * vertical).sqrt()
+                let flat = Vec3::new(p.x - base.x, 0.0, p.z - base.z);
+                let flat = if flat.length() > radius { flat.normalize() * radius } else { flat };
+                Vec3::new(base.x + flat.x, p.y.clamp(base.y, base.y + height), base.z + flat.z)
             }
             Shape::Box { center, half, yaw } | Shape::Ramp { center, half, yaw } => {
-                let l = rotate_y(p - center, -yaw);
-                let outside = (l.abs() - half).max(Vec3::ZERO);
-                outside.length()
+                let l = rotate_y(p - center, -yaw).clamp(-half, half);
+                center + rotate_y(l, yaw)
             }
         }
+    }
+
+    /// Distance from `p` to the closest point of the shape (0 inside it).
+    pub fn distance_to(&self, p: Vec3) -> f32 {
+        p.distance(self.closest_point(p))
     }
 
     /// Conservative world-space bounding box.
@@ -437,5 +444,16 @@ mod tests {
         let c = Shape::Cylinder { base: Vec3::ZERO, radius: 0.5, height: 2.0 };
         assert!((c.distance_to(Vec3::new(0.0, 3.0, 0.0)) - 1.0).abs() < 1e-4);
         assert!((c.distance_to(Vec3::new(1.5, 1.0, 0.0)) - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn closest_points_lie_on_rotated_boxes() {
+        let b = Shape::Box { center: Vec3::new(5.0, 1.0, 0.0), half: Vec3::new(1.5, 1.0, 0.1), yaw: 0.7 };
+        for p in [Vec3::new(0.0, 0.0, 0.0), Vec3::new(9.0, 3.0, 2.0), Vec3::new(5.0, 1.0, 3.0)] {
+            let c = b.closest_point(p);
+            // On the surface: no other point of the box is closer along the way.
+            assert!(b.distance_to(c) < 1e-4, "{c:?} is not on the box");
+            assert!((p.distance(c) - b.distance_to(p)).abs() < 1e-4);
+        }
     }
 }

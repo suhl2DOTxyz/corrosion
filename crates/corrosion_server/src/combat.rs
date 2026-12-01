@@ -76,10 +76,24 @@ fn blast_effects(
     };
     for b in state.buildings.near(pos, radius + 4.0) {
         for p in &b.pieces {
-            let d = b.piece_shapes(p).iter().map(|s| s.distance_to(pos)).fold(f32::MAX, f32::min);
-            if d < radius {
-                push(Hit::Piece(p.id), pos, d);
+            let Some(nearest) = b.piece_shapes(p).iter().map(|s| s.closest_point(pos)).min_by(|a, c| a.distance(pos).total_cmp(&c.distance(pos)))
+            else {
+                continue;
+            };
+            let d = nearest.distance(pos);
+            if d >= radius {
+                continue;
             }
+            // Walls shield what is behind them: skip pieces hidden behind another piece.
+            if d > 0.15 {
+                let dir = (nearest - pos) / d;
+                if let Some((_, StructureHit::Piece(_, first))) = state.structures.raycast(pos, dir, d - 0.05)
+                    && first != p.id
+                {
+                    continue;
+                }
+            }
+            push(Hit::Piece(p.id), pos, d);
         }
     }
     for d in state.deployables.values() {
