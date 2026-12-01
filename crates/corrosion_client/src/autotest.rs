@@ -27,7 +27,7 @@ use crate::game_state::LocalState;
 use crate::net::{ConnectTarget, Data, PendingConnect, send};
 use crate::player::{LocalPlayer, Look, Motor};
 use crate::terrain::TerrainStreamer;
-use crate::world::GameWorld;
+use crate::world::{GameWorld, RemovedObjects};
 use crate::{AppState, InGameMenu};
 
 pub struct AutotestPlugin;
@@ -47,6 +47,9 @@ impl Plugin for AutotestPlugin {
                 .add_systems(Update, drive_ui.run_if(in_state(InGameMenu::Inventory)))
                 .add_systems(Update, count_sounds)
                 .add_systems(Update, other_player_check.run_if(in_state(AppState::InGame)))
+                .add_systems(PostUpdate, log_foundation_preview.run_if(in_state(AppState::InGame)))
+                .add_systems(PostUpdate, check_weakpoint_marker.run_if(in_state(AppState::InGame)))
+                .add_systems(PostUpdate, check_rock_glint.run_if(in_state(AppState::InGame)))
                 .add_systems(
                     PreUpdate,
                     (drive, dropped_item_animation_test)
@@ -56,6 +59,115 @@ impl Plugin for AutotestPlugin {
                 );
         }
     }
+}
+
+fn check_weakpoint_marker(mut commands: Commands, mut at: ResMut<Autotest>, markers: Query<&crate::weakpoints::WeakpointMarker>) {
+    if at.step != 3 {
+        return;
+    }
+    let Some(tree) = at.tree else { return };
+    if at.timer >= 0.2 && at.done & (1 << 30) == 0 {
+        at.done |= 1 << 30;
+        let visible = markers.iter().any(|marker| marker.id == tree.id);
+        at.check(!visible, "untouched tree has no weakpoint marker");
+    }
+    if at.timer >= 1.8 && at.done & (1 << 31) == 0 {
+        at.done |= 1 << 31;
+        let visible = markers.iter().any(|marker| marker.id == tree.id);
+        at.check(visible, "weakpoint X marker appears after the first tree hit");
+        if visible {
+            let path = take_test_screenshot(&mut commands, &mut at, "weakpoint_tree");
+            info!("AUTOTEST screenshot {}", path.display());
+        }
+    }
+}
+
+fn check_rock_glint(mut commands: Commands, mut at: ResMut<Autotest>, markers: Query<&crate::weakpoints::WeakpointMarker>) {
+    if at.step != 100 {
+        return;
+    }
+    let Some(rock) = at.rock else { return };
+    if at.timer >= 0.2 && at.done & (1 << 30) == 0 {
+        at.done |= 1 << 30;
+        at.check(!markers.iter().any(|marker| marker.id == rock.id), "untouched rock has no glint");
+    }
+    if at.timer >= 1.8 && at.done & (1 << 31) == 0 {
+        at.done |= 1 << 31;
+        let visible = markers.iter().any(|marker| marker.id == rock.id && marker.class == ObjectClass::Rock);
+        at.check(visible, "mined rock shows a white glint");
+        if visible {
+            let path = take_test_screenshot(&mut commands, &mut at, "weakpoint_rock_glint");
+            info!("AUTOTEST screenshot {}", path.display());
+        }
+    }
+}
+
+fn log_foundation_preview(
+    mut at: ResMut<Autotest>,
+    build_tool: Res<crate::building_tool::BuildTool>,
+    world: Option<Res<GameWorld>>,
+    removed: Res<RemovedObjects>,
+    structures: Res<crate::structures::ClientStructures>,
+    player: Query<(&Motor, &Look), With<LocalPlayer>>,
+    remotes: Query<&crate::remote::RemoteEntity, With<crate::remote::RemotePlayerView>>,
+) {
+    if at.step != 7 || at.timer < 0.4 || at.done & (1 << 2) != 0 {
+        return;
+    }
+    let Ok((motor, look)) = player.single() else { return };
+    at.done |= 1 << 2;
+    let aim = build_tool.aim();
+    let (player_blocked, object_blocked, object_blocker, deployable_blocked, player_ground, aim_ground) = if let Some(world) = world {
+        let half = Vec3::new(corrosion_gameplay::building::CELL * 0.5 - 0.05, 0.6, corrosion_gameplay::building::CELL * 0.5 - 0.05);
+        let center = aim + Vec3::Y * 0.2;
+        let turn = std::f32::consts::PI / 12.0;
+        let yaw = (look.yaw / turn).round() * turn + build_tool.rotation as f32 * std::f32::consts::FRAC_PI_2;
+        let player_blocked = corrosion_gameplay::structures::cylinder_overlaps_box(motor.state.position, 0.3, 1.7, center, half, yaw)
+            || remotes.iter().any(|r| corrosion_gameplay::structures::cylinder_overlaps_box(r.position, 0.3, 1.7, center, half, yaw));
+        let mut object_blocked = false;
+        let mut object_blocker = None;
+        let r = half.length();
+        world.objects.for_each_in(center - Vec3::splat(r), center + Vec3::splat(r), |object| {
+            if removed.contains(object.id) {
+                return;
+            }
+            let (base, radius, height) = match object.collider() {
+                Some(corrosion_world::collision::Shape::Cylinder { base, radius, height }) => (base, radius, height),
+                Some(corrosion_world::collision::Shape::Sphere { center, radius }) => (center - Vec3::Y * radius, radius * 0.8, radius * 2.0),
+                _ => return,
+            };
+            if corrosion_gameplay::structures::cylinder_overlaps_box(base, radius, height, center, half, yaw) {
+                object_blocked = true;
+                object_blocker = Some(format!("{:?} {:?} at {:?}", object.kind.class(), object.id, object.position));
+            }
+        });
+        let deployable_blocked = structures.deployables.values().any(|d| {
+            let h = d.kind.half_extents();
+            !d.kind.is_door()
+                && d.position.distance(center) < r + h.length()
+                && corrosion_gameplay::structures::cylinder_overlaps_box(d.position, h.x.max(h.z), h.y * 2.0, center, half, yaw)
+        });
+        (
+            player_blocked,
+            object_blocked,
+            object_blocker,
+            deployable_blocked,
+            world.generator.ground_height(motor.state.position.x, motor.state.position.z),
+            world.generator.ground_height(aim.x, aim.z),
+        )
+    } else {
+        (false, false, None, false, f32::NAN, f32::NAN)
+    };
+    info!(
+        "AUTOTEST foundation preview: valid={} reason={:?}, player={:?} (ground {player_ground:.2}), aim={:?} (ground {aim_ground:.2}), horizontal gap={:.2}, yaw={:.2}, pitch={:.2}; blockers: player={player_blocked}, object={object_blocked} {object_blocker:?}, deployable={deployable_blocked}",
+        build_tool.valid,
+        build_tool.message,
+        motor.state.position,
+        aim,
+        Vec2::new(aim.x - motor.state.position.x, aim.z - motor.state.position.z).length(),
+        look.yaw,
+        look.pitch,
+    );
 }
 
 /// A synthetic mouse used to click real UI widgets through Bevy picking.
@@ -242,12 +354,14 @@ struct Autotest {
     shots: usize,
     started: bool,
     tree: Option<WorldObject>,
+    rock: Option<WorldObject>,
     wood_before: u32,
     /// One-shot actions already performed in the current step.
     done: u32,
     sounds: std::collections::HashMap<String, u32>,
     failures: Vec<String>,
     dropped_item_pose: Option<(NetId, f32, f32, Quat)>,
+    rock_last_hit_before: Option<(f32, f64)>,
 }
 
 impl Autotest {
@@ -286,6 +400,28 @@ fn f12_screenshot(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>) {
     }
 }
 
+fn flat_clear_build_site(world: &GameWorld, x: f32, z: f32) -> bool {
+    let heights = [(-6.0, -6.0), (6.0, -6.0), (-6.0, 6.0), (6.0, 6.0), (0.0, 0.0)]
+        .map(|(dx, dz)| world.generator.ground_height(x + dx, z + dz));
+    let highest = heights.iter().copied().fold(f32::MIN, f32::max);
+    let lowest = heights.iter().copied().fold(f32::MAX, f32::min);
+    (highest - lowest) < 0.35 && clear_build_site(world, x, z)
+}
+
+fn clear_build_site(world: &GameWorld, x: f32, z: f32) -> bool {
+    let ground = world.generator.ground_height(x, z);
+    let min = Vec3::new(x - 5.0, ground - 1.0, z - 5.0);
+    let max = Vec3::new(x + 5.0, ground + 12.0, z + 5.0);
+    let mut blocked = false;
+    world.objects.for_each_in(min, max, |object| {
+        if let Some(shape) = object.collider() {
+            let (a, b) = shape.aabb();
+            blocked |= a.x <= max.x && b.x >= min.x && a.z <= max.z && b.z >= min.z && a.y <= max.y && b.y >= min.y;
+        }
+    });
+    !blocked
+}
+
 fn find_biome_targets(world: &GameWorld) -> Vec<(Biome, Vec3)> {
     let g = &world.generator;
     let size = g.size();
@@ -297,11 +433,10 @@ fn find_biome_targets(world: &GameWorld) -> Vec<(Biome, Vec3)> {
             let mut x = step;
             while x < size - step {
                 let r = 56.0;
-                // Same biome all around, level ground (the base needs two flat foundations),
-                // and clear of ruins and roads.
-                let heights: Vec<f32> = [(-6.0, -6.0), (6.0, -6.0), (-6.0, 6.0), (6.0, 6.0), (0.0, 0.0)].iter().map(|(dx, dz)| g.ground_height(x + dx, z + dz)).collect();
-                let level = heights.iter().fold(f32::MIN, |a, b| a.max(*b)) - heights.iter().fold(f32::MAX, |a, b| a.min(*b)) < 0.8;
-                if level
+                // Reserve the stricter flat and object-free check for the scripted base site;
+                // biome-tour targets only need stable terrain classification.
+                let base_site_ok = biome != Biome::Grassland || flat_clear_build_site(world, x, z);
+                if base_site_ok
                     && !g.ruins().clear_ground(x, z)
                     && g.ruins().sites.iter().all(|s| s.center.distance(Vec3::new(x, s.center.y, z)) > 40.0)
                     && [(0.0, 0.0), (r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r)].iter().all(|(dx, dz)| g.biome_at(x + dx, z + dz) == biome)
@@ -349,8 +484,22 @@ fn equip_to_hotbar(client: &mut RenetClient, keys: &mut ButtonInput<KeyCode>, lo
 
 fn nearest_tree(world: &GameWorld, from: Vec3) -> Option<WorldObject> {
     let mut best: Option<(f32, WorldObject)> = None;
-    world.objects.for_each_in(from - Vec3::splat(120.0), from + Vec3::splat(120.0), |o| {
-        if o.kind.class() == ObjectClass::Tree && o.position.y > 1.0 {
+    world.objects.for_each_in(from - Vec3::splat(160.0), from + Vec3::splat(160.0), |o| {
+        let next_marker = (corrosion_world::objects::default_weakpoint_index(o.id) + 1) % corrosion_world::objects::WEAKPOINT_COUNT;
+        if o.kind.class() == ObjectClass::Tree && o.position.y > 1.0 && next_marker < 4 {
+            let d = o.position.distance(from);
+            if best.is_none_or(|b| d < b.0) {
+                best = Some((d, *o));
+            }
+        }
+    });
+    best.map(|b| b.1)
+}
+
+fn nearest_rock(world: &GameWorld, from: Vec3) -> Option<WorldObject> {
+    let mut best: Option<(f32, WorldObject)> = None;
+    world.objects.for_each_in(from - Vec3::splat(160.0), from + Vec3::splat(160.0), |o| {
+        if o.kind.class() == ObjectClass::Rock && o.collider().is_some() {
             let d = o.position.distance(from);
             if best.is_none_or(|b| d < b.0) {
                 best = Some((d, *o));
@@ -368,11 +517,12 @@ fn drive(
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     world: Option<Res<GameWorld>>,
     streamer: Option<Res<TerrainStreamer>>,
-    (diagnostics, weather, mut partner, mut next_menu): (
+    (diagnostics, weather, mut partner, mut next_menu, weakpoints): (
         Res<DiagnosticsStore>,
         Res<crate::weather::WeatherState>,
         ResMut<crate::trade_ui::TradePartner>,
         ResMut<NextState<InGameMenu>>,
+        Res<crate::world::NodeWeakpoints>,
     ),
     local: Res<LocalState>,
     data: Res<Data>,
@@ -456,30 +606,75 @@ fn drive(
                 return;
             };
             at.tree = Some(tree);
-            let dir = Vec3::new(pos.x - tree.position.x, 0.0, pos.z - tree.position.z).normalize_or(Vec3::X);
+            at.rock = nearest_rock(&world, pos);
+            let marker_index = (corrosion_world::objects::default_weakpoint_index(tree.id) + 1) % corrosion_world::objects::WEAKPOINT_COUNT;
+            let marker = tree.weakpoint(marker_index);
+            let dir = marker.map_or_else(
+                || Vec3::new(pos.x - tree.position.x, 0.0, pos.z - tree.position.z).normalize_or(Vec3::X),
+                |point| point.normal,
+            );
             let stand = tree.position + dir * 1.5;
             send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", stand.x, stand.z)));
+            send(&mut client, &ClientMessage::Chat("/give stone_hatchet 1".into()));
             at.wood_before = count("wood");
             next_step(&mut at);
         }
-        // Aim at the trunk and chop with the hand rock for 8 seconds.
+        // Aim at the current weakpoint and tap the stone hatchet at its normal cadence.
         3 => {
             let Some(tree) = at.tree else { return };
+            if once(&mut at, 0, 0.8) {
+                equip_to_hotbar(&mut client, &mut keys, &local, &data, "stone_hatchet", 3);
+            }
             if at.timer < 1.2 {
                 return; // wait for the teleport and chunk rebuild
             }
             let eye = pos + Vec3::Y * 1.65;
-            let to = tree.position + Vec3::Y * 1.2 - eye;
+            let index = weakpoints.0.get(&tree.id).copied().unwrap_or_else(|| corrosion_world::objects::default_weakpoint_index(tree.id));
+            let target = tree.weakpoint(index).map_or(tree.position + Vec3::Y * 1.2, |p| p.position);
+            let to = target - eye;
             look.yaw = (-to.x).atan2(-to.z);
             look.pitch = (to.y / Vec2::new(to.x, to.z).length()).atan();
-            mouse.press(MouseButton::Left);
+            if (at.timer - 1.4).rem_euclid(0.9) < 0.12 {
+                mouse.press(MouseButton::Left);
+            } else {
+                mouse.release(MouseButton::Left);
+            }
             if at.timer > 9.0 {
                 mouse.release(MouseButton::Left);
                 let wood = count("wood");
-                info!("AUTOTEST wood {} -> {wood}", at.wood_before);
+                info!("AUTOTEST wood {} -> {wood}, active item {:?}, last hit {:?}", at.wood_before, local.active_item().map(|s| data.0.items.get(s.item).id.as_str()), local.last_hit);
                 let gained = wood > at.wood_before;
                 at.check(gained, "chopping a tree yields wood (server authoritative)");
                 shot(&mut at, "gathering");
+                if std::env::var_os("CORROSION_AUTOTEST_WEAKPOINTS_ONLY").is_some() {
+                    let marker_checked = at.done & (1 << 31) != 0;
+                    at.check(marker_checked, "weakpoint marker visibility check completed");
+                    if at.rock.is_some() && at.failures.is_empty() {
+                        at.step = 100;
+                        at.timer = 0.0;
+                        at.done = 0;
+                        info!("AUTOTEST: beginning real rock weakpoint/glint check");
+                        return;
+                    }
+                    if at.rock.is_none() {
+                        at.check(false, "nearby mineable rock exists for glint test");
+                    }
+                    if !at.failures.is_empty() {
+                        error!("AUTOTEST RESULT: {} weakpoint-only check(s) failed: {:?}", at.failures.len(), at.failures);
+                        exit.write(AppExit::error());
+                    } else {
+                        info!("AUTOTEST RESULT: weakpoint-only checks passed");
+                        exit.write(AppExit::Success);
+                    }
+                    return;
+                }
+                let hatchet = data.0.items.expect_id("stone_hatchet");
+                if let Some(slot) = local.inventory.hotbar.slots.iter().position(|s| s.is_some_and(|s| s.item == hatchet)) {
+                    send(&mut client, &ClientMessage::Inventory(corrosion_network::InventoryAction::Drop {
+                        slot: SlotRef::new(ContainerId::Hotbar, slot),
+                        amount: 1,
+                    }));
+                }
                 next_step(&mut at);
             }
         }
@@ -518,10 +713,17 @@ fn drive(
         }
         // Building: go to open grassland and get materials.
         6 => {
-            let target = at.biome_targets.iter().find(|(b, _)| *b == Biome::Grassland).map(|t| t.1).unwrap_or(pos);
+            let target = at.biome_targets
+                .iter()
+                .find(|(b, _)| *b == Biome::Grassland)
+                .or_else(|| at.biome_targets.iter().find(|(b, p)| *b != Biome::Coastal && flat_clear_build_site(&world, p.x, p.z)))
+                .map(|(_, p)| *p);
             if once(&mut at, 0, 0.0) {
-                send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", target.x, target.z)));
-                for g in ["/give wood 6000", "/give stone 3000", "/give building_plan 1", "/give hammer 1", "/give wooden_door 1", "/give storage_box 1", "/give campfire 1", "/give rain_barrel 1", "/give tool_cupboard 1"] {
+                let target = target.unwrap_or(pos);
+                info!("AUTOTEST base site selected at {:?}", target);
+                // Stand at the edge of the clear build footprint so the view ray reaches inward.
+                send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", target.x - 3.5, target.z + 3.5)));
+                for g in ["/give wood 6000", "/give stone 3000", "/give building_plan 1", "/give hammer 1", "/give wooden_door 1", "/give storage_box 1", "/give campfire 1", "/give rain_barrel 1", "/give tool_cupboard 1", "/give planter_box 1", "/give berry_seed 1"] {
                     send(&mut client, &ClientMessage::Chat(g.into()));
                 }
                 send(&mut client, &ClientMessage::Chat("/time 10".into()));
@@ -535,7 +737,9 @@ fn drive(
         }
         // First foundation through the real tool: aim at the ground and click.
         7 => {
-            look.pitch = -0.6;
+            // Aim diagonally back toward the center of the clear site, beyond the player's collider.
+            look.yaw = (-3.5f32).atan2(3.5);
+            look.pitch = -0.25;
             if once(&mut at, 0, 0.5) {
                 mouse.press(MouseButton::Left);
             }
@@ -547,7 +751,7 @@ fn drive(
                 next_step(&mut at);
             }
         }
-        // Grow the base with direct build requests relative to the first foundation.
+        // Build a compact one-cell shelter; all four edges share its supported foundation.
         8 => {
             let Some(b) = structures.buildings.buildings.first().cloned() else {
                 at.step = 13;
@@ -555,86 +759,127 @@ fn drive(
             };
             let w = |l: Vec3| b.to_world(l);
             if once(&mut at, 0, 0.1) {
-                use corrosion_gameplay::building::PieceKind::*;
-                let yaw = look.yaw;
-                let mut build = |kind, l: Vec3| send(&mut client, &ClientMessage::Build { kind, aim: w(l), yaw, rotation: 0 });
-                build(Foundation, Vec3::new(3.0, 0.0, 0.0));
-                build(Wall, Vec3::new(-1.4, 1.0, 0.0));
-                build(Wall, Vec3::new(0.0, 1.0, -1.4));
-                build(Wall, Vec3::new(0.0, 1.0, 1.4));
-                build(Window, Vec3::new(3.0, 1.0, -1.4));
-                build(Wall, Vec3::new(3.0, 1.0, 1.4));
-                build(Doorway, Vec3::new(4.4, 1.0, 0.0));
-                build(Floor, Vec3::new(0.0, 3.0, 0.0));
-                build(Floor, Vec3::new(3.0, 3.0, 0.0));
+                let p = w(Vec3::new(2.2, 0.0, 0.0));
+                send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", p.x, p.z)));
+                look.yaw = b.yaw;
             }
-            if once(&mut at, 1, 1.0) {
+            if once(&mut at, 1, 0.4) {
+                use corrosion_gameplay::building::PieceKind::*;
+                send(&mut client, &ClientMessage::Build { kind: Window, aim: w(Vec3::new(0.0, 1.0, -1.4)), yaw: b.yaw, rotation: 0 });
+            }
+            if once(&mut at, 2, 0.6) {
+                use corrosion_gameplay::building::PieceKind::*;
+                send(&mut client, &ClientMessage::Build { kind: Wall, aim: w(Vec3::new(0.0, 1.0, 1.4)), yaw: b.yaw, rotation: 0 });
+            }
+            if once(&mut at, 3, 0.8) {
+                use corrosion_gameplay::building::PieceKind::*;
+                send(&mut client, &ClientMessage::Build { kind: Doorway, aim: w(Vec3::new(1.4, 1.0, 0.0)), yaw: b.yaw, rotation: 0 });
+            }
+            if once(&mut at, 4, 1.0) {
+                use corrosion_gameplay::building::PieceKind::*;
+                send(&mut client, &ClientMessage::Build { kind: Wall, aim: w(Vec3::new(-1.4, 1.0, 0.0)), yaw: b.yaw, rotation: 0 });
+            }
+            if once(&mut at, 5, 1.2) {
+                use corrosion_gameplay::building::PieceKind::*;
+                send(&mut client, &ClientMessage::Build { kind: Floor, aim: w(Vec3::new(0.0, 3.0, 0.0)), yaw: b.yaw, rotation: 0 });
+            }
+            if once(&mut at, 6, 1.5) {
+                let p = w(Vec3::new(0.0, 0.0, 0.0));
+                send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", p.x, p.z)));
+            }
+            if once(&mut at, 7, 1.8) {
                 equip_to_hotbar(&mut client, &mut keys, &local, &data, "hammer", 3);
             }
-            if once(&mut at, 2, 2.0) {
-                // Upgrade some walls (hammer in hand).
-                let walls: Vec<_> = b.pieces.iter().map(|p| p.id).collect();
-                let current = structures.buildings.get(b.id).map(|b| b.pieces.clone()).unwrap_or_default();
-                for (i, p) in current.iter().enumerate() {
-                    let tier = match i % 3 {
-                        0 => corrosion_gameplay::building::Tier::Stone,
-                        1 => corrosion_gameplay::building::Tier::Wood,
-                        _ => corrosion_gameplay::building::Tier::Metal,
-                    };
-                    if p.kind != corrosion_gameplay::building::PieceKind::Foundation || i == 0 {
-                        send(&mut client, &ClientMessage::Upgrade { piece: p.id, tier });
+            if once(&mut at, 8, 2.2) {
+                for p in structures.buildings.buildings.iter().flat_map(|b| &b.pieces) {
+                    if p.tier < corrosion_gameplay::building::Tier::Stone {
+                        send(&mut client, &ClientMessage::Upgrade { piece: p.id, tier: corrosion_gameplay::building::Tier::Stone });
                     }
                 }
-                let _ = walls;
             }
-            if once(&mut at, 3, 3.0) {
+            if once(&mut at, 9, 2.7) {
                 equip_to_hotbar(&mut client, &mut keys, &local, &data, "wooden_door", 4);
             }
-            if once(&mut at, 4, 4.0) {
-                send(&mut client, &ClientMessage::Deploy { aim: w(Vec3::new(4.5, 1.0, 0.0)), yaw: 0.0 });
+            if once(&mut at, 10, 3.0) {
+                let p = w(Vec3::new(2.2, 0.0, 0.0));
+                send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", p.x, p.z)));
             }
-            if once(&mut at, 5, 4.5) {
+            if once(&mut at, 11, 3.3) {
+                send(&mut client, &ClientMessage::Deploy { aim: w(Vec3::new(1.4, 1.0, 0.0)), yaw: b.yaw });
+            }
+            if once(&mut at, 12, 3.7) {
                 equip_to_hotbar(&mut client, &mut keys, &local, &data, "storage_box", 5);
             }
-            if once(&mut at, 6, 5.5) {
+            if once(&mut at, 13, 4.1) {
                 send(&mut client, &ClientMessage::Deploy { aim: w(Vec3::new(-0.6, 0.1, 0.6)), yaw: b.yaw });
             }
-            if once(&mut at, 7, 6.0) {
+            if once(&mut at, 14, 4.5) {
                 equip_to_hotbar(&mut client, &mut keys, &local, &data, "campfire", 5);
             }
-            if once(&mut at, 8, 7.0) {
-                send(&mut client, &ClientMessage::Deploy { aim: w(Vec3::new(3.0, 0.1, 0.3)), yaw: 0.0 });
+            if once(&mut at, 15, 4.9) {
+                send(&mut client, &ClientMessage::Deploy { aim: w(Vec3::new(0.7, 0.1, -0.7)), yaw: b.yaw });
             }
-            if once(&mut at, 11, 7.2) {
+            if once(&mut at, 16, 5.3) {
                 equip_to_hotbar(&mut client, &mut keys, &local, &data, "rain_barrel", 5);
             }
-            if once(&mut at, 12, 7.45) {
+            if once(&mut at, 17, 5.7) {
                 // Outside, beside the base, under the open sky.
                 let p = w(Vec3::new(1.5, 0.0, -3.4));
                 send(&mut client, &ClientMessage::Deploy { aim: Vec3::new(p.x, world.generator.ground_height(p.x, p.z), p.z), yaw: 0.0 });
             }
-            if once(&mut at, 9, 7.6)
+            if once(&mut at, 18, 6.1)
                 && let Some(door) = structures.deployables.values().find(|d| d.kind.is_door())
             {
                 // Walk up to the door (admin teleport) and open it.
                 send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", door.position.x + 1.6, door.position.z + 1.6)));
             }
-            if once(&mut at, 10, 8.2)
+            if once(&mut at, 19, 6.4)
                 && let Some(door) = structures.deployables.values().find(|d| d.kind.is_door())
             {
                 send(&mut client, &ClientMessage::UseDeployable { id: door.id });
             }
-            if once(&mut at, 13, 8.4) {
+            if once(&mut at, 20, 6.8) {
                 equip_to_hotbar(&mut client, &mut keys, &local, &data, "tool_cupboard", 5);
             }
-            if once(&mut at, 14, 8.8) {
-                send(&mut client, &ClientMessage::Deploy { aim: w(Vec3::new(0.7, 0.1, -0.7)), yaw: b.yaw });
+            if once(&mut at, 21, 7.2) {
+                let p = w(Vec3::new(-0.7, 0.0, 1.4));
+                send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", p.x, p.z)));
+                for y in [0.2, 0.5, 0.9] {
+                    send(&mut client, &ClientMessage::Deploy { aim: w(Vec3::new(-0.7, y, -0.7)), yaw: b.yaw });
+                }
             }
-            if at.timer > 9.3 {
-                let pieces = structures.buildings.buildings.first().map_or(0, |b| b.pieces.len());
-                info!("AUTOTEST base has {pieces} pieces, {} deployables", structures.deployables.len());
-                at.check(pieces >= 9, "base built: foundations, walls, window, doorway, floors");
-                let upgraded = structures.buildings.buildings.first().is_some_and(|b| b.pieces.iter().any(|p| p.tier == corrosion_gameplay::building::Tier::Stone));
+            if once(&mut at, 22, 7.6) {
+                equip_to_hotbar(&mut client, &mut keys, &local, &data, "planter_box", 5);
+            }
+            if once(&mut at, 23, 8.0) {
+                let p = w(Vec3::new(-1.5, 0.0, -3.4));
+                let stand = w(Vec3::new(-0.1, 0.0, -3.4));
+                send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", stand.x, stand.z)));
+                send(&mut client, &ClientMessage::Deploy { aim: Vec3::new(p.x, world.generator.ground_height(p.x, p.z), p.z), yaw: b.yaw });
+            }
+            if once(&mut at, 24, 8.4) {
+                equip_to_hotbar(&mut client, &mut keys, &local, &data, "berry_seed", 4);
+            }
+            if once(&mut at, 25, 8.8)
+                && let Some(planter) = structures.deployables.values().find(|d| d.kind == DeployableKind::PlanterBox)
+            {
+                send(&mut client, &ClientMessage::UseDeployable { id: planter.id });
+            }
+            if at.timer > 10.5 {
+                let pieces: Vec<_> = structures.buildings.buildings.iter().flat_map(|b| &b.pieces).collect();
+                info!("AUTOTEST base has {} pieces across {} buildings, {} deployables", pieces.len(), structures.buildings.buildings.len(), structures.deployables.len());
+                info!("AUTOTEST building slots: {:?}", pieces.iter().map(|p| (p.kind, p.slot)).collect::<Vec<_>>());
+                info!("AUTOTEST recent build notices: {}", local.feed.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join(" | "));
+                let has_piece = |kind| pieces.iter().any(|p| p.kind == kind);
+                at.check(
+                    pieces.len() >= 6
+                        && has_piece(corrosion_gameplay::building::PieceKind::Foundation)
+                        && has_piece(corrosion_gameplay::building::PieceKind::Window)
+                        && has_piece(corrosion_gameplay::building::PieceKind::Doorway)
+                        && has_piece(corrosion_gameplay::building::PieceKind::Floor),
+                    "single-cell shelter has foundation, walls, window, doorway and floor",
+                );
+                let upgraded = pieces.iter().any(|p| p.tier == corrosion_gameplay::building::Tier::Stone);
                 at.check(upgraded, "hammer upgrades pieces to stone");
                 at.check(structures.deployables.values().any(|d| d.kind.is_door()), "door fitted in the doorway");
                 at.check(structures.deployables.values().any(|d| d.kind == DeployableKind::StorageBox), "storage box placed");
@@ -643,6 +888,27 @@ fn drive(
                     structures.deployables.values().any(|d| d.kind == DeployableKind::ToolCupboard && d.attached_to.is_some()),
                     "tool cupboard placed on the base",
                 );
+                let crop = structures.deployables.values().find(|d| d.kind == DeployableKind::PlanterBox).and_then(|d| d.crop);
+                at.check(crop.is_some_and(|c| c.kind == corrosion_gameplay::deployables::CropKind::RedBerry), "berry seed planted in the planter");
+                info!("AUTOTEST deployables detail: {:?}", structures.deployables.values().map(|d| (d.kind, d.position, d.attached_to)).collect::<Vec<_>>());
+                info!(
+                    "AUTOTEST planter diagnostics: seeds={}, active={:?}, planter={:?}, recent notices={}",
+                    count("berry_seed"),
+                    local.active_item().map(|s| data.0.items.get(s.item).id.as_str()),
+                    structures.deployables.values().find(|d| d.kind == DeployableKind::PlanterBox).map(|d| d.crop),
+                    local.feed.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join(" | "),
+                );
+                shot(&mut at, "berry_planter");
+                if std::env::var_os("CORROSION_AUTOTEST_FARMING_ONLY").is_some() {
+                    if at.failures.is_empty() {
+                        info!("AUTOTEST RESULT: farming-only checks passed");
+                        exit.write(AppExit::Success);
+                    } else {
+                        error!("AUTOTEST RESULT: {} farming-only check(s) failed: {:?}", at.failures.len(), at.failures);
+                        exit.write(AppExit::error());
+                    }
+                    return;
+                }
                 next_step(&mut at);
             }
         }
@@ -743,7 +1009,12 @@ fn drive(
         // Weather and sky: storm, fog, sunset, night sky and snowfall.
         12 => {
             let chat = |client: &mut RenetClient, s: &str| send(client, &ClientMessage::Chat(s.into()));
-            if once(&mut at, 0, 0.0) {
+            if at.timer >= 0.2 && local.dead.is_some() && at.done & (1 << 9) == 0 {
+                at.done |= 1 << 9;
+                send(&mut client, &ClientMessage::Respawn { bag: None });
+            }
+            if at.timer >= 0.8 && local.dead.is_none() && at.done & 1 == 0 {
+                at.done |= 1;
                 // Away from the wolves of the previous step.
                 let target = at.biome_targets.iter().find(|(b, _)| *b == Biome::TemperateForest).map(|t| t.1).unwrap_or(pos);
                 send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", target.x, target.z)));
@@ -763,7 +1034,8 @@ fn drive(
                 shot(&mut at, "storm_wind");
             }
             if once(&mut at, 2, 9.7) {
-                info!("AUTOTEST wetness {:.3}", local.vitals.wetness);
+                info!("AUTOTEST wetness {:.3}, dead={:?}", local.vitals.wetness, local.dead);
+                at.check(local.dead.is_none(), "player is alive during rain exposure test");
                 at.check(local.vitals.wetness > 0.01, "rain soaks the player (server survival model)");
                 chat(&mut client, "/weather fog");
             }
@@ -794,7 +1066,9 @@ fn drive(
             }
             if once(&mut at, 6, 35.0) {
                 let snowing = weather.precipitation == corrosion_gameplay::weather::Precipitation::Snow && weather.falling() > 0.4;
-                info!("AUTOTEST snowfall: {:?} falling {:.2}", weather.precipitation, weather.falling());
+                let in_snowfield = world.generator.biome_at(pos.x, pos.z) == Biome::Snow;
+                info!("AUTOTEST snowfall: biome {:?}, {:?} falling {:.2}", world.generator.biome_at(pos.x, pos.z), weather.precipitation, weather.falling());
+                at.check(in_snowfield, "autotest reaches a snowfield");
                 at.check(snowing, "precipitation falls as snow in the snowfields");
                 shot(&mut at, "snowfall");
                 chat(&mut client, "/weather clear");
@@ -906,6 +1180,55 @@ fn drive(
             // (59.4 - 61.6: `other_player_check` shows a fake second player.)
             if at.timer > 62.0 {
                 next_step(&mut at);
+            }
+        }
+        100 => {
+            let Some(rock) = at.rock else {
+                at.check(false, "nearby mineable rock exists for glint test");
+                exit.write(AppExit::error());
+                return;
+            };
+            let initial = corrosion_world::objects::default_weakpoint_index(rock.id);
+            let visible = rock.weakpoint((initial + 1) % corrosion_world::objects::WEAKPOINT_COUNT).unwrap();
+            let Some(collider) = rock.collider() else { return };
+            let (radius, target) = match collider {
+                corrosion_world::collision::Shape::Sphere { center, radius } => (radius, center),
+                corrosion_world::collision::Shape::Cylinder { base, radius, height } => (radius, base + Vec3::Y * (height * 0.5)),
+                _ => (1.0, rock.position),
+            };
+            if once(&mut at, 0, 0.1) {
+                let side = Vec3::new(visible.normal.x, 0.0, visible.normal.z).normalize_or(Vec3::X);
+                let stand = rock.position + side * (radius + 0.65);
+                send(&mut client, &ClientMessage::Chat(format!("/tp {} {}", stand.x, stand.z)));
+                send(&mut client, &ClientMessage::Chat("/give stone_pickaxe 1".into()));
+                at.rock_last_hit_before = local.last_hit;
+            }
+            if once(&mut at, 1, 0.8) {
+                equip_to_hotbar(&mut client, &mut keys, &local, &data, "stone_pickaxe", 3);
+            }
+            if at.timer < 1.2 {
+                return;
+            }
+            let eye = motor.state.position + Vec3::Y * 1.65;
+            let to = target - eye;
+            look.yaw = (-to.x).atan2(-to.z);
+            look.pitch = (to.y / Vec2::new(to.x, to.z).length().max(0.1)).atan();
+            if once(&mut at, 3, 1.4) {
+                send(&mut client, &ClientMessage::Primary { origin: eye, dir: to.normalize() });
+            }
+            if at.timer > 8.0 {
+                mouse.release(MouseButton::Left);
+                let accepted = local.last_hit != at.rock_last_hit_before;
+                at.check(accepted, "server accepted the rock pickaxe hit");
+                let checked = at.done & (1 << 31) != 0;
+                at.check(checked, "rock glint visibility check completed");
+                if at.failures.is_empty() {
+                    info!("AUTOTEST RESULT: tree X and white rock glint checks passed");
+                    exit.write(AppExit::Success);
+                } else {
+                    error!("AUTOTEST RESULT: {} weakpoint checks failed: {:?}", at.failures.len(), at.failures);
+                    exit.write(AppExit::error());
+                }
             }
         }
         // Visit each biome via /tp.

@@ -242,4 +242,10 @@
      description: "A tin of packed gunpowder with a short fuse. Throw it (left click): it sticks where it lands and explodes 5 seconds later. One destroys a wooden wall, three a stone wall, eight a metal one. Stay clear.",
      icon: (shape: "jar", primary: (0.3, 0.3, 0.32), secondary: (0.75, 0.15, 0.1)),
      throwable: (damage: 300.0, radius: 4.0, fuse: 5.0, velocity: 14.0)),
+    (id: "berry_seed", name: "Berry Seeds", category: Resource, stack: 50,
+     description: "Plant in an open-sky planter box. Rain waters the crop; harvest it for berries and more seeds.",
+     icon: (shape: "berry", primary: (0.68, 0.12, 0.18), secondary: (0.25, 0.48, 0.18))),
+    (id: "planter_box", name: "Planter Box", category: Deployable, stack: 1,
+     description: "A raised garden bed. Place it outdoors, then use E with berry seeds selected. Rain waters the crop.",
+     icon: (shape: "box", primary: (0.44, 0.31, 0.2), secondary: (0.28, 0.22, 0.15)), deploys: "planter_box"),
 ]

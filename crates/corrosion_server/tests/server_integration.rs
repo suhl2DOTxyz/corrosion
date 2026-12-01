@@ -42,6 +42,8 @@ struct TestClient {
     pub opened: bool,
     pub opened_items: u32,
     pub water: f32,
+    pub node_hits: Vec<(corrosion_world::objects::ObjectId, Vec3, f32)>,
+    pub weakpoints: std::collections::HashMap<corrosion_world::objects::ObjectId, u8>,
 }
 
 impl TestClient {
@@ -80,6 +82,8 @@ impl TestClient {
             opened: false,
             opened_items: 0,
             water: 0.0,
+            node_hits: Vec::new(),
+            weakpoints: Default::default(),
         }
     }
 
@@ -97,6 +101,11 @@ impl TestClient {
                     let msg: ServerMessage = decode(&bytes).expect("server sent valid message");
                     match msg {
                         ServerMessage::Welcome(w) => self.welcome = Some(w),
+                        ServerMessage::WorldState { node_weakpoints, .. } => self.weakpoints.extend(node_weakpoints),
+                        ServerMessage::NodeHit { id, point, health_fraction } => self.node_hits.push((id, point, health_fraction)),
+                        ServerMessage::NodeWeakpoint { id, index } => {
+                            self.weakpoints.insert(id, index);
+                        }
                         ServerMessage::Teleport { position, .. } => {
                             self.position = position;
                             self.teleports += 1;
@@ -134,7 +143,12 @@ impl TestClient {
                             }
                         }
                         ServerMessage::Died { cause } => self.died = Some(cause),
-                        ServerMessage::ObjectsRemoved(ids) => self.removed.extend(ids),
+                        ServerMessage::ObjectsRemoved(ids) => {
+                            for id in &ids {
+                                self.weakpoints.remove(id);
+                            }
+                            self.removed.extend(ids);
+                        }
                         ServerMessage::Buildings(list) => {
                             self.buildings = list.into_iter().map(|b| (b.id.0, b)).collect();
                         }
@@ -538,7 +552,7 @@ fn connect_gather_replicate_and_persist() {
     a.pump(Duration::from_millis(200));
     let gained = a.count(&reg, "wood") - before_spam;
     let per_hit = (wood_after - wood_before) / 4 + 2;
-    assert!(gained <= per_hit, "swing spam yielded {gained} wood (one hit is ~{per_hit})");
+    assert!(gained <= per_hit * 2, "swing spam yielded {gained} wood (one normal hit is ~{per_hit}; one weakpoint hit is at most twice that)");
 
     // --- A second client (chosen to spawn near Alpha) sees the first one and vice versa.
     let mut b = TestClient::connect(server.addr, "Bravo", identity_spawning_near(a.position));
@@ -1059,6 +1073,83 @@ fn explosive_charges_breach_stone_but_not_through_walls() {
 }
 
 #[test]
+fn tree_weakpoint_doubles_gather_damage_and_syncs_late_joiners() {
+    use corrosion_gameplay::gathering::NodeTable;
+    use corrosion_world::objects::{WEAKPOINT_COUNT, default_weakpoint_index};
+
+    let reg = ItemRegistry::builtin();
+    let save = temp_save("weakpoint");
+    let mut cfg = config(save.clone());
+    cfg.allow_cheats = true;
+    let server = EmbeddedServer::start(cfg).expect("server starts");
+    let mut a = TestClient::connect(server.addr, "Miner", [0xC8; 16]);
+    a.wait_for_welcome();
+    let (tree, _) = find_tree(a.position);
+    let node_table = NodeTable::builtin(&reg);
+    let def = node_table.get(tree.kind).expect("tree has a node definition");
+    let max_health = def.health * tree.scale;
+    let starting_index = default_weakpoint_index(tree.id);
+    let hidden_spot = tree.weakpoint(starting_index).expect("tree has a weakpoint");
+    let radius = match tree.collider().unwrap() {
+        corrosion_world::collision::Shape::Cylinder { radius, .. } => radius,
+        _ => panic!("tree collider should be cylindrical"),
+    };
+    assert!(!a.weakpoints.contains_key(&tree.id), "an untouched node must not show a marker");
+    equip(&mut a, &reg, "stone_hatchet", 2);
+
+    let wg = WorldGen::new(WorldSettings { seed: 1337, size: 2048.0 });
+    let hit_spot = |player: &mut TestClient, spot: corrosion_world::objects::ObjectWeakpoint| {
+        let mut stand = tree.position + spot.normal * (radius + 0.9);
+        stand.y = wg.ground_height(stand.x, stand.z);
+        player.send(&ClientMessage::Chat(format!("/tp {} {}", stand.x, stand.z)));
+        player.pump(Duration::from_millis(400));
+        let origin = player.position + Vec3::Y * 1.65;
+        let dir = (spot.position - origin).normalize();
+        (origin, dir)
+    };
+
+    // The first strike starts mining but cannot be critical before an X is shown.
+    let (eye, dir) = hit_spot(&mut a, hidden_spot);
+    a.send(&ClientMessage::Primary { origin: eye, dir });
+    a.pump(Duration::from_millis(350));
+    assert_eq!(a.node_hits.len(), 1, "weakpoint strike did not gather: {:?}", a.notices);
+    let first_fraction = a.node_hits[0].2;
+    let next_index = (starting_index + 1) % WEAKPOINT_COUNT;
+    assert_eq!(a.weakpoints.get(&tree.id), Some(&next_index), "the target marker did not advance");
+
+    let mut b = TestClient::connect(server.addr, "Latecomer", identity_spawning_near(a.position));
+    b.wait_for_welcome();
+    assert_eq!(b.weakpoints.get(&tree.id), Some(&next_index), "late joiner missed the saved weakpoint state");
+
+    // Hit the now-visible X for twice the normal damage.
+    a.pump(Duration::from_millis(900));
+    let active_spot = tree.weakpoint(next_index).unwrap();
+    let (critical_eye, critical_dir) = hit_spot(&mut a, active_spot);
+    a.send(&ClientMessage::Primary { origin: critical_eye, dir: critical_dir });
+    a.pump(Duration::from_millis(350));
+    assert_eq!(a.node_hits.len(), 2, "follow-up strike did not gather: {:?}", a.notices);
+    assert_eq!(a.node_hits[1].0, tree.id, "the weakpoint ray hit a different object");
+    let active_hit_distance = tree.collider().unwrap().closest_point(a.node_hits[1].1).distance(active_spot.position);
+    assert!(active_hit_distance <= corrosion_gameplay::gathering::WEAKPOINT_HIT_RADIUS, "ray hit was {active_hit_distance:.3} m from active marker");
+    let next_marker = (next_index + 1) % WEAKPOINT_COUNT;
+    assert_eq!(a.weakpoints.get(&tree.id), Some(&next_marker));
+
+    // Hit the previous marker again; it is now an ordinary strike.
+    a.pump(Duration::from_millis(900));
+    let (ordinary_eye, ordinary_dir) = hit_spot(&mut a, active_spot);
+    a.send(&ClientMessage::Primary { origin: ordinary_eye, dir: ordinary_dir });
+    a.pump(Duration::from_millis(350));
+    assert_eq!(a.node_hits.len(), 3, "ordinary follow-up strike did not gather: {:?}", a.notices);
+    let weakpoint_damage = (first_fraction - a.node_hits[1].2) * max_health;
+    let ordinary_damage = (a.node_hits[1].2 - a.node_hits[2].2) * max_health;
+    assert!(weakpoint_damage > ordinary_damage * 1.8, "weakpoint damage {weakpoint_damage} vs ordinary {ordinary_damage}");
+
+    drop(b);
+    drop(server);
+    let _ = std::fs::remove_dir_all(&save);
+}
+
+#[test]
 fn master_server_lists_only_verified_servers() {
     use corrosion_network::master::{fetch_list, heartbeat};
     use corrosion_network::query::query_blocking;
@@ -1098,6 +1189,65 @@ fn master_server_lists_only_verified_servers() {
 
     stop.store(true, Ordering::Relaxed);
     thread.join().unwrap();
+    drop(server);
+    let _ = std::fs::remove_dir_all(&save);
+}
+
+#[test]
+fn planter_planting_and_crop_state_survive_server_restart() {
+    use corrosion_gameplay::deployables::{CropKind, DeployableKind};
+
+    let reg = ItemRegistry::builtin();
+    let save = temp_save("planter");
+    let mut cfg = config(save.clone());
+    cfg.allow_cheats = true;
+    let mut server = EmbeddedServer::start(cfg.clone()).expect("server starts");
+    let identity = [0xB7; 16];
+    let mut player = TestClient::connect(server.addr, "Gardener", identity);
+    player.wait_for_welcome();
+    equip(&mut player, &reg, "planter_box", 3);
+
+    let world = WorldGen::new(WorldSettings { seed: 1337, size: 2048.0 });
+    let mut planter = None;
+    for k in 0..24 {
+        let angle = k as f32 * 0.4;
+        let point = player.position + Vec3::new(angle.cos(), 0.0, angle.sin()) * 2.5;
+        player.send(&ClientMessage::Deploy {
+            aim: Vec3::new(point.x, world.ground_height(point.x, point.z), point.z),
+            yaw: 0.0,
+        });
+        player.pump(Duration::from_millis(250));
+        planter = player.deployables.values().find(|d| d.kind == DeployableKind::PlanterBox).cloned();
+        if planter.is_some() {
+            break;
+        }
+    }
+    let planter = planter.unwrap_or_else(|| panic!("no planter placed: {:?}", player.notices));
+
+    // Holding no seed must not create a crop.
+    player.send(&ClientMessage::UseDeployable { id: planter.id });
+    player.pump(Duration::from_millis(250));
+    assert!(player.deployables[&planter.id.0].crop.is_none());
+    assert!(player.notices.iter().any(|n| n.contains("Hold berry seeds")));
+
+    equip(&mut player, &reg, "berry_seed", 4);
+    player.send(&ClientMessage::UseDeployable { id: planter.id });
+    player.pump(Duration::from_millis(300));
+    let planted = player.deployables[&planter.id.0].crop.expect("seed should plant");
+    assert_eq!(planted.kind, CropKind::RedBerry);
+    assert_eq!(player.count(&reg, "berry_seed"), 0, "planting should consume exactly one seed");
+
+    player.transport.disconnect();
+    drop(player);
+    std::thread::sleep(Duration::from_millis(150));
+    server.stop();
+
+    let server = EmbeddedServer::start(cfg).expect("server restarts");
+    let mut returning = TestClient::connect(server.addr, "Gardener", identity);
+    returning.wait_for_welcome();
+    returning.pump(Duration::from_millis(250));
+    let saved = returning.deployables.get(&planter.id.0).and_then(|d| d.crop).expect("crop should survive restart");
+    assert_eq!(saved.kind, CropKind::RedBerry);
     drop(server);
     let _ = std::fs::remove_dir_all(&save);
 }

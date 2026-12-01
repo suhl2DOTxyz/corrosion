@@ -331,6 +331,17 @@ pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
                 cuboid(&mut m, Vec3::new(x - 0.05, 0.0, -0.47), Vec3::new(x + 0.05, 0.92, 0.47), [0.3, 0.3, 0.31]);
             }
         }
+        DeployableKind::PlanterBox => {
+            m.surface = Surface::Wood;
+            for x in [-0.78, 0.78] {
+                for z in [-0.46, 0.46] {
+                    cuboid(&mut m, Vec3::new(x - 0.06, 0.0, z - 0.06), Vec3::new(x + 0.06, 0.34, z + 0.06), shade(WOOD, 0.72));
+                }
+            }
+            cuboid(&mut m, Vec3::new(-0.9, 0.08, -0.6), Vec3::new(0.9, 0.4, 0.6), shade(WOOD, 0.8));
+            m.surface = Surface::Plain;
+            cuboid(&mut m, Vec3::new(-0.76, 0.36, -0.46), Vec3::new(0.76, 0.405, 0.46), [0.19, 0.13, 0.075]);
+        }
         DeployableKind::ToolCupboard => {
             // A tall plank cabinet with tools hanging on both faces.
             panel(&mut m, Vec3::new(-0.45, 0.0, -0.3), Vec3::new(0.45, 1.8, 0.3), Tier::Wood, &mut rng, true);
@@ -387,6 +398,29 @@ pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
     m
 }
 
+/// Low-poly berry plant at one of its four replicated growth stages.
+pub fn crop_mesh(stage: u8) -> MeshBuilder {
+    let mut m = MeshBuilder { surface: Surface::Foliage, ..Default::default() };
+    let mut rng = Pcg32::new(0x0BE2_21E5 ^ stage as u64);
+    let height = 0.16 + stage.min(3) as f32 * 0.14;
+    for (x, z) in [(-0.48, -0.22), (-0.08, 0.18), (0.38, -0.12)] {
+        let base = Vec3::new(x, 0.0, z);
+        let top = base + Vec3::Y * height;
+        m.surface = Surface::Plain;
+        m.cylinder(base, top, 0.025, 0.018, 5, [0.25, 0.4, 0.12], &mut rng, false);
+        m.surface = Surface::Foliage;
+        let leaf_size = 0.1 + stage.min(3) as f32 * 0.025;
+        m.blob(top, Vec3::new(leaf_size * 1.4, leaf_size, leaf_size * 1.2), false, 0.12, [0.22, 0.43, 0.12], &mut rng, |_, _| None);
+        if stage >= 3 {
+            m.surface = Surface::Plain;
+            for dx in [-0.07, 0.07] {
+                m.blob(top + Vec3::new(dx, -0.05, 0.025), Vec3::splat(0.055), false, 0.08, [0.72, 0.08, 0.1], &mut rng, |_, _| None);
+            }
+        }
+    }
+    m
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -402,6 +436,9 @@ mod tests {
         }
         for kind in DeployableKind::ALL {
             assert!(deployable_mesh(kind).vertex_count() > 0, "{kind:?}");
+        }
+        for stage in 0..=3 {
+            assert!(crop_mesh(stage).vertex_count() > 0, "crop stage {stage}");
         }
     }
 }

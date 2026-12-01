@@ -122,11 +122,12 @@ pub fn process_connections(
                 });
                 send(&mut server, client_id, Channel::Reliable, &welcome);
                 let removed = state.nodes.depleted.keys().copied().collect();
+                let node_weakpoints = state.nodes.weakpoints.iter().map(|(id, index)| (*id, *index)).collect();
                 send(
                     &mut server,
                     client_id,
                     Channel::Bulk,
-                    &ServerMessage::WorldState { removed_objects: removed, time_of_day: state.time_of_day, weather: state.weather },
+                    &ServerMessage::WorldState { removed_objects: removed, node_weakpoints, time_of_day: state.time_of_day, weather: state.weather },
                 );
                 send(&mut server, client_id, Channel::Reliable, &ServerMessage::Teleport { position: record.position, velocity: Vec3::ZERO });
                 send(&mut server, client_id, Channel::Reliable, &ServerMessage::Inventory(record.inventory.clone()));

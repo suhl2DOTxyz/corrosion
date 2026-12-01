@@ -7,9 +7,9 @@ _Last updated: 2026-12-01 (Phases 1–8 complete; multiplayer features and shore
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ all 204 tests pass (incl. 15 real-UDP client/server integration tests) |
+| `cargo test --workspace` | ✅ all 205 tests pass (incl. 17 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
-| `corrosion --autotest DIR` | ✅ release, 1920×1080 Low, 400 m draw distance, Low shadows: all checks pass; 60.1 FPS average, 57.0 FPS 5th percentile on Intel UHD |
+| `corrosion --autotest DIR` | ✅ Full updated run passes (1600×900 Medium, 31 screenshots, 50.1 FPS average); repeat 1080p Low benchmark after these feature additions remains pending. |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
 
 ## Environment used
@@ -45,9 +45,16 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - Procedural low-poly model library (4 variants × 3 LODs), per-chunk merged meshes.
 - Collision with objects; ray casts identify hit objects.
 - Server-authoritative gathering, node health and depletion, timed respawn (`assets/data/nodes.ron`).
+- Tree and rock weakpoints: eight stable surface locations rotate after each hit; a confirmed hit
+  deals 2× gather damage. The marker index is saved in `NodeStates`, sent in world state and
+  broadcast to clients (protocol v9). Markers appear only after a hit: red Xs on trunks, small
+  white glints on rocks.
+- Real-UDP test verifies doubled weakpoint damage, normal damage at the previous marker, and the
+  current marker index for both a connected client and a late joiner; a unit test covers rock damage.
+  Focused visual autotest checks hidden-before/visible-after behavior and captures both marker styles.
 
 ### Phase 3 — Survival gameplay ✅
-- `corrosion_items`: data-driven items (`assets/data/items.ron`, 53 items) and recipes
+- `corrosion_items`: data-driven items (`assets/data/items.ron`, 65 items) and recipes
   (`assets/data/recipes.ron`), inventories (stack/split/move/swap/wear rules), crafting
   queue with refund on cancel. Data is compiled in; servers may override via `data_dir`.
 - `corrosion_gameplay::survival`: health, food, water, stamina, felt temperature (clothing
@@ -60,6 +67,17 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   G drop, hotbar keys/wheel. Death screen + respawn with starter kit; items dropped on death.
 - Settings menu (display, graphics, audio, mouse, key rebinding) — all options work.
 
+### Farming foundation (in progress)
+- Data-driven `planter_box` and `berry_seed`; craft a planter and place it outdoors, then use E
+  with seeds selected. Rain supplies moisture; crops advance through four visible stages and a ripe
+  berry plant returns 6 berries plus 2 seeds. Growth and moisture are server-authoritative.
+- Crop state is part of the planter deployable and persists in save v5. Tests cover dry vs wet
+  growth, stage changes, atomic harvest/reward capacity, planting validation, and crop survival
+  across a server restart.
+- Client has procedural planter and staged plant meshes; the farming-only autotest places a planter
+  and plants a seed, and the full end-to-end autotest covers those interactions. Full real-time
+  maturity/harvest playthrough and visual stage review remain outstanding.
+
 ### Phase 4 — Building ✅
 - `corrosion_gameplay::building`: per-building 3 m grid with typed slots (cell floor, cell
   volume, edge, corner); pieces Foundation, Floor, Wall, Doorway, Window, Roof, Stairs, Pillar;
@@ -70,13 +88,13 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   roofs and stairs are ramps). 10 unit tests.
 - `corrosion_gameplay::deployables`: storage box (18 slots), workbench (station within 4 m),
   campfire (cooking, heat 18 °C), furnace (smelting ore, charcoal), sleeping bag (respawn point,
-  2 min cooldown), wooden/metal doors (owner-only, hinged, collision when closed).
+  2 min cooldown), wooden/metal doors (owner-only, hinged, collision when closed), and planter box.
 - `corrosion_gameplay::structures`: shared collision index + ray casts identifying pieces /
   deployables; shared obstruction test.
 - Server: Build/Upgrade/Demolish/Rotate (building plan / hammer required), Deploy, doors,
   container sessions with range checks, burning/smelting ticks, crafting stations, campfire
-  warmth, sleeping-bag respawn. Saves v3 (buildings, deployables and unexpired dropped
-  items); v1/v2 saves migrate with an empty ground-item list.
+  warmth, sleeping-bag respawn. Saves v5 (buildings, deployables, unexpired dropped items and
+  node weakpoint positions); older v1–v4 saves migrate with missing fields defaulted.
 - Client: piece/deployable meshes per tier (sticks, planks, bricks, rusty sheets), live ghost
   preview (green/red) using the shared validation, R rotate, RMB piece menu, hammer menu,
   container screen (drag & drop + shift-click between container and inventory, light fires),
@@ -110,7 +128,7 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - Client: connect flow (single player or direct IP), snapshot interpolation of remote players
   (animated low-poly figures) and dropped items (gently bobbing and spinning), disconnect handling.
 - Dropped items retain their stack, position and remaining world-clock lifetime across server
-  restarts; restoration happens before clients connect. Save v3 migrates v1/v2 with an empty
+  restarts; restoration happens before clients connect. Save v5 migrates v1–v4 with an empty
   ground-item list. Real-UDP integration test covers the drop → shutdown → restart → replication
   path; expired and invalid records are ignored.
 - Dedicated server has a local stdin operator console: `status`, `players`, `save`, `kick
@@ -399,16 +417,17 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 ## Next tasks
 
-1. Try an EOS join between two real machines/networks (verified on one machine so far).
-2. Decide whether to host a public master server (`corrosion-master` exists; no official one runs).
-3. Profile very large bases and merge building meshes if measurements show a need.
+1. Complete end-to-end farming growth through maturity and harvest; inspect all crop stages.
+2. Try an EOS join between two real machines/networks (verified on one machine so far).
+3. Decide whether to host a public master server (`corrosion-master` exists; no official one runs).
+4. Profile very large bases and merge building meshes if measurements show a need.
 
 ## Commands to resume
 
 ```sh
 cd ~/Documents/corrosion
 cargo build                                  # debug build (deps optimised)
-cargo test --workspace                       # 196 tests incl. UDP integration tests
+cargo test --workspace                       # 205 tests incl. UDP integration tests
 cargo clippy --workspace --all-targets
 cargo run                                    # play
 ./target/debug/corrosion --autotest /tmp/at  # end-to-end checks + screenshots, exit code = result

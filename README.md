@@ -24,7 +24,11 @@ headless dedicated server.
   per chunk into single draw calls with 3 LODs, and collidable
 - Server-authoritative gathering (trees, stone, metal and sulfur ore, hemp, berries)
   with tool tiers, durability and respawning resource nodes
-- Data-driven items (63) and recipes ([`assets/data`](assets/data)); inventory with
+- Farming foundation: craft a planter and berry seeds; rain waters growth, and harvesting a ripe
+  crop returns berries and replacement seeds
+- Weakpoints appear on trees and mineable rocks once they are worked: red Xs on tree trunks,
+  small white glints on rocks. Hitting the active marker with a gathering tool deals 2× damage
+- Data-driven items (65) and recipes ([`assets/data`](assets/data)); inventory with
   stacking, splitting, drag & drop, equipment slots, hotbar; crafting queue with cancel/refund
 - Survival: health, food, water, stamina, body temperature (clothing insulation,
   wetness, day/night), bleeding, starvation, fall damage, death and respawn

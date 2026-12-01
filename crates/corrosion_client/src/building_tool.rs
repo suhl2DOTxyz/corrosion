@@ -62,6 +62,12 @@ pub struct BuildTool {
     pub message: Option<String>,
 }
 
+impl BuildTool {
+    pub fn aim(&self) -> Vec3 {
+        self.aim
+    }
+}
+
 impl Default for BuildTool {
     fn default() -> Self {
         Self { kind: PieceKind::Foundation, rotation: 0, ghost: None, ghost_key: None, valid: false, aim: Vec3::ZERO, hammer_target: None, message: None }

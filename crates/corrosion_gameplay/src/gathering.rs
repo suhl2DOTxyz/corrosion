@@ -4,8 +4,11 @@ use std::collections::HashMap;
 
 use corrosion_items::def::{GatherMaterial, MeleeDef};
 use corrosion_items::{ItemId, ItemRegistry, ItemStack};
-use corrosion_world::objects::{ObjectId, ObjectKind, WorldObject};
+use corrosion_world::objects::{ObjectId, ObjectKind, WEAKPOINT_COUNT, WorldObject, default_weakpoint_index};
 use serde::{Deserialize, Serialize};
+
+/// Maximum distance from the projected surface hit to the active marker center.
+pub const WEAKPOINT_HIT_RADIUS: f32 = 0.28;
 
 /// How a node is harvested.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +107,9 @@ pub struct NodeStates {
     pub damaged: HashMap<ObjectId, f32>,
     /// Depleted nodes and the world time (seconds) at which they respawn.
     pub depleted: HashMap<ObjectId, f64>,
+    /// Current marker location for partially damaged nodes; absent entries use a stable id-derived start.
+    #[serde(default)]
+    pub weakpoints: HashMap<ObjectId, u8>,
 }
 
 /// Outcome of a gathering hit.
@@ -113,6 +119,8 @@ pub struct GatherResult {
     pub depleted: bool,
     /// Remaining health fraction (0 when depleted).
     pub health_fraction: f32,
+    pub weakpoint_hit: bool,
+    pub weakpoint_index: u8,
 }
 
 impl NodeStates {
@@ -120,17 +128,37 @@ impl NodeStates {
         self.depleted.contains_key(&id)
     }
 
+    pub fn weakpoint_index(&self, id: ObjectId) -> u8 {
+        self.weakpoints.get(&id).copied().unwrap_or_else(|| default_weakpoint_index(id))
+    }
+
     /// Applies a tool hit (or pickup) to a node. Returns `None` if the node
     /// cannot be gathered this way or is already depleted.
     pub fn gather(&mut self, table: &NodeTable, object: &WorldObject, tool: &MeleeDef, pickup: bool, now: f64) -> Option<GatherResult> {
+        self.gather_with_weakpoint(table, object, tool, pickup, false, now)
+    }
+
+    /// Applies a gathering hit, doubling tool damage only when the server confirmed the weakpoint.
+    pub fn gather_with_weakpoint(
+        &mut self,
+        table: &NodeTable,
+        object: &WorldObject,
+        tool: &MeleeDef,
+        pickup: bool,
+        weakpoint_hit: bool,
+        now: f64,
+    ) -> Option<GatherResult> {
         if self.is_depleted(object.id) {
             return None;
         }
         let def = table.get(object.kind)?;
         let max = def.health * object.scale;
+        let hit_gather = matches!(def.gather, GatherMethod::Hit(_)) && !pickup;
+        let weakpoint_hit = weakpoint_hit && hit_gather;
+        let current_weakpoint = self.weakpoint_index(object.id);
         let damage = match (def.gather, pickup) {
             (GatherMethod::Pickup, true) => max,
-            (GatherMethod::Hit(material), false) => tool.gather_power(material),
+            (GatherMethod::Hit(material), false) => tool.gather_power(material) * if weakpoint_hit { 2.0 } else { 1.0 },
             _ => return None,
         };
         if damage <= 0.0 {
@@ -142,11 +170,16 @@ impl NodeStates {
         let depleted = after <= 0.0;
         if depleted {
             self.damaged.remove(&object.id);
+            self.weakpoints.remove(&object.id);
             self.depleted.insert(object.id, now + def.respawn_secs as f64);
         } else {
             self.damaged.insert(object.id, after);
+            if hit_gather {
+                self.weakpoints.insert(object.id, (current_weakpoint + 1) % WEAKPOINT_COUNT);
+            }
         }
-        Some(GatherResult { items, depleted, health_fraction: after / max })
+        let weakpoint_index = if depleted { default_weakpoint_index(object.id) } else { self.weakpoint_index(object.id) };
+        Some(GatherResult { items, depleted, health_fraction: after / max, weakpoint_hit, weakpoint_index })
     }
 
     /// Respawns nodes whose timer elapsed; returns their ids.
@@ -242,5 +275,47 @@ mod tests {
         assert!(s.respawn_due(100.0).is_empty());
         assert_eq!(s.respawn_due(601.0), vec![hemp.id]);
         assert!(!s.is_depleted(hemp.id));
+    }
+
+    #[test]
+    fn weakpoint_hit_doubles_gather_damage_and_advances_marker() {
+        let (items, table) = setup();
+        let hatchet = items.get(items.expect_id("stone_hatchet")).melee.clone().unwrap();
+        let object = tree(1.0);
+        let mut normal = NodeStates::default();
+        let mut weak = NodeStates::default();
+        let normal_result = normal.gather_with_weakpoint(&table, &object, &hatchet, false, false, 0.0).unwrap();
+        let current = weak.weakpoint_index(object.id);
+        let weak_result = weak.gather_with_weakpoint(&table, &object, &hatchet, false, true, 0.0).unwrap();
+        assert!(weak_result.weakpoint_hit);
+        assert!((normal_result.health_fraction - 0.875).abs() < 1e-5);
+        assert!((weak_result.health_fraction - 0.75).abs() < 1e-5);
+        assert_eq!(weak_result.weakpoint_index, (current + 1) % WEAKPOINT_COUNT);
+        assert!(!normal_result.weakpoint_hit);
+    }
+
+    #[test]
+    fn mineable_rock_weakpoint_doubles_pickaxe_damage() {
+        let (items, table) = setup();
+        let pickaxe = items.get(items.expect_id("stone_pickaxe")).melee.clone().unwrap();
+        let rock = WorldObject {
+            id: ObjectId::new(ChunkCoord::new(2, 1), 7),
+            kind: ObjectKind::Boulder,
+            position: Vec3::new(4.0, 3.0, -2.0),
+            yaw: 0.0,
+            scale: 1.0,
+            variant: 0,
+        };
+        let max_health = table.get(rock.kind).unwrap().health;
+        let mut normal = NodeStates::default();
+        let mut weak = NodeStates::default();
+        let normal_result = normal.gather(&table, &rock, &pickaxe, false, 0.0).unwrap();
+        let active = default_weakpoint_index(rock.id);
+        weak.weakpoints.insert(rock.id, active);
+        let weak_result = weak.gather_with_weakpoint(&table, &rock, &pickaxe, false, true, 0.0).unwrap();
+        let normal_damage = (1.0 - normal_result.health_fraction) * max_health;
+        let weak_damage = (1.0 - weak_result.health_fraction) * max_health;
+        assert!(weak_result.weakpoint_hit);
+        assert!((weak_damage - normal_damage * 2.0).abs() < 1e-4);
     }
 }

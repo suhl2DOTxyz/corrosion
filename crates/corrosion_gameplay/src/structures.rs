@@ -67,10 +67,10 @@ impl StructureIndex {
         self.deployables.clear();
     }
 
-    /// Ray cast against all structure shapes.
-    pub fn raycast(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(RayHit, StructureHit)> {
-        let mut best: Option<(RayHit, StructureHit)> = None;
-        let limit = |b: &Option<(RayHit, StructureHit)>| b.map_or(max, |h| h.0.distance);
+    /// Ray cast against building pieces only, ignoring deployables above a floor.
+    pub fn raycast_building_piece(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(RayHit, BuildingId, PieceId)> {
+        let mut best: Option<(RayHit, BuildingId, PieceId)> = None;
+        let limit = |b: &Option<(RayHit, BuildingId, PieceId)>| b.map_or(max, |h| h.0.distance);
         for (bid, b) in &self.buildings {
             // Ray vs bounding sphere first.
             let oc = origin - b.center;
@@ -80,10 +80,19 @@ impl StructureIndex {
             }
             for (pid, s) in &b.shapes {
                 if let Some(h) = ray_shape(origin, dir, limit(&best), s) {
-                    best = Some((h, StructureHit::Piece(*bid, *pid)));
+                    best = Some((h, *bid, *pid));
                 }
             }
         }
+        best
+    }
+
+    /// Ray cast against all structure shapes.
+    pub fn raycast(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(RayHit, StructureHit)> {
+        let mut best = self
+            .raycast_building_piece(origin, dir, max)
+            .map(|(hit, bid, pid)| (hit, StructureHit::Piece(bid, pid)));
+        let limit = |b: &Option<(RayHit, StructureHit)>| b.map_or(max, |h| h.0.distance);
         for (id, (pos, shape)) in &self.deployables {
             if pos.distance(origin) > max + 3.0 {
                 continue;
@@ -215,6 +224,9 @@ mod tests {
         assert_eq!(hit.1, StructureHit::Piece(bid, found.id));
         let hit = idx.raycast(o + Vec3::new(-0.5, 3.0, 0.0), -Vec3::Y, 10.0).unwrap();
         assert_eq!(hit.1, StructureHit::Deployable(DeployableId(7)));
+        let (_, support_building, support_piece) = idx.raycast_building_piece(o + Vec3::new(-0.5, 3.0, 0.0), -Vec3::Y, 10.0).unwrap();
+        assert_eq!(support_building, bid);
+        assert_eq!(support_piece, found.id, "deployables must not mask floor support below them");
 
         let mut shapes = Vec::new();
         idx.collect(o - Vec3::splat(4.0), o + Vec3::splat(4.0), &mut shapes);

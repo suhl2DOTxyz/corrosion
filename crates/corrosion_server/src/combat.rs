@@ -7,7 +7,7 @@ use bevy_renet::renet::ClientId;
 use corrosion_gameplay::building::PieceId;
 use corrosion_gameplay::combat::{Charge, DamageKind, HitZone, Projectile, apply_spread, blast_damage, character_damage, structure_multiplier};
 use corrosion_gameplay::deployables::DeployableId;
-use corrosion_gameplay::gathering::{BARE_HANDS, yield_for_damage};
+use corrosion_gameplay::gathering::{BARE_HANDS, WEAKPOINT_HIT_RADIUS, yield_for_damage};
 use corrosion_gameplay::structures::StructureHit;
 use corrosion_gameplay::survival::total_protection;
 use corrosion_items::ItemStack;
@@ -533,8 +533,14 @@ pub fn handle_combat(
             Hit::Object(id) => {
                 let (Some(melee), Some(attacker)) = (&fx.melee, fx.attacker) else { continue };
                 let Some(object) = state.objects.get(id) else { continue };
+                let active_weakpoint = state.nodes.weakpoints.get(&id).copied();
+                let hit_on_surface = object.collider().map(|shape| shape.closest_point(fx.point));
+                let weakpoint_hit = active_weakpoint
+                    .and_then(|index| object.weakpoint(index))
+                    .zip(hit_on_surface)
+                    .is_some_and(|(spot, hit)| hit.distance(spot.position) <= WEAKPOINT_HIT_RADIUS);
                 let st = &mut *state;
-                let Some(result) = st.nodes.gather(&st.node_table, &object, melee, false, now) else { continue };
+                let Some(result) = st.nodes.gather_with_weakpoint(&st.node_table, &object, melee, false, weakpoint_hit, now) else { continue };
                 let rate = state.config.gather_rate;
                 let mut q = sets.p1();
                 if let Ok((_, player, body, mut inv, mut sync, _, _)) = q.get_mut(attacker) {
@@ -546,6 +552,8 @@ pub fn handle_combat(
                 }
                 if result.depleted {
                     broadcast(&mut server, Channel::Reliable, &ServerMessage::ObjectsRemoved(vec![id]));
+                } else {
+                    broadcast(&mut server, Channel::Reliable, &ServerMessage::NodeWeakpoint { id, index: result.weakpoint_index });
                 }
             }
             Hit::World => {}

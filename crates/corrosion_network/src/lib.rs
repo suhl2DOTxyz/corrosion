@@ -26,7 +26,7 @@ use renet::{ChannelConfig, ConnectionConfig, SendType};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Changes whenever the wire format changes incompatibly.
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 9;
 /// Netcode protocol id ("CORROSN" + version byte).
 pub const PROTOCOL_ID: u64 = 0x434F_5252_4F53_4E00 | PROTOCOL_VERSION as u64;
 pub const DEFAULT_PORT: u16 = 28_015;
@@ -223,11 +223,13 @@ pub struct Welcome {
 pub enum ServerMessage {
     Welcome(Welcome),
     /// Full world delta state (bulk channel) sent after `Welcome`.
-    WorldState { removed_objects: Vec<ObjectId>, time_of_day: f32, weather: Weather },
+    WorldState { removed_objects: Vec<ObjectId>, node_weakpoints: Vec<(ObjectId, u8)>, time_of_day: f32, weather: Weather },
     ObjectsRemoved(Vec<ObjectId>),
     ObjectsRestored(Vec<ObjectId>),
     /// Feedback for a successful gathering hit.
     NodeHit { id: ObjectId, point: Vec3, health_fraction: f32 },
+    /// Current weakpoint index for a shared natural resource node.
+    NodeWeakpoint { id: ObjectId, index: u8 },
     Inventory(PlayerInventory),
     ActiveSlot(u8),
     Vitals(Vitals),

@@ -4,10 +4,10 @@ use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use corrosion_gameplay::building::{BuildEnvironment, Building, BuildingId, PieceKind, Tier};
 use corrosion_gameplay::deployables::{BARREL_CAPACITY, BARREL_FILL_RATE, BARREL_SIP};
-use corrosion_gameplay::deployables::{Deployable, DeployableId, DeployableKind, STATION_RADIUS, has_fuel, tick_burning};
+use corrosion_gameplay::deployables::{CropKind, CropState, Deployable, DeployableId, DeployableKind, STATION_RADIUS, has_fuel, tick_burning};
 use corrosion_gameplay::structures::{StructureHit, obstructed_by};
 use corrosion_items::inventory::{move_within, transfer};
-use corrosion_items::{ContainerId, ItemStack, SlotRef, Station};
+use corrosion_items::{ContainerId, ItemRegistry, ItemStack, PlayerInventory, SlotRef, Station};
 use corrosion_network::{Channel, ClientMessage, InventoryAction, ServerMessage};
 use corrosion_shared::Vec3;
 use corrosion_world::collision::CollisionWorld;
@@ -20,6 +20,25 @@ use crate::state::*;
 const BUILD_RANGE: f32 = 6.0;
 /// Reach for using doors and containers.
 const USE_RANGE: f32 = 3.2;
+
+fn harvest_crop(inventory: &mut PlayerInventory, items: &ItemRegistry, crop: CropState) -> Result<(), &'static str> {
+    if !crop.ready() {
+        return Err("The crop is not ready to harvest");
+    }
+    let rewards = crop.kind.harvest();
+    let mut preview = inventory.clone();
+    for (name, count) in rewards {
+        let item = items.id(name).ok_or("A crop reward is missing from the item data")?;
+        if preview.add(items, ItemStack::new(item, count)).is_some() {
+            return Err("Make room in your inventory before harvesting");
+        }
+    }
+    for (name, count) in rewards {
+        let item = items.id(name).ok_or("A crop reward is missing from the item data")?;
+        debug_assert!(inventory.add(items, ItemStack::new(item, count)).is_none());
+    }
+    Ok(())
+}
 
 /// Server-side environment used to validate placement.
 pub struct ServerBuildEnv<'a> {
@@ -282,6 +301,42 @@ pub fn handle_structures(
                     publish_deployable(state, &mut server, *id);
                     continue;
                 }
+                if d.kind == DeployableKind::PlanterBox {
+                    match d.crop {
+                        None => {
+                            let slot = inv.active as usize;
+                            let seed = inv.inv.hotbar.get(slot).is_some_and(|s| state.data.items.get(s.item).id == "berry_seed");
+                            if !seed {
+                                notice(&mut server, "Hold berry seeds and use the planter to plant them".into());
+                                continue;
+                            }
+                            inv.inv.hotbar.take(slot, 1);
+                            sync.inventory = true;
+                            if let Some(d) = state.deployables.get_mut(id) {
+                                d.crop = Some(CropState::new(CropKind::RedBerry));
+                            }
+                            notice(&mut server, "Planted berry seeds. Rain will water the crop".into());
+                            publish_deployable(state, &mut server, *id);
+                        }
+                        Some(crop) if crop.ready() => {
+                            if let Err(msg) = harvest_crop(&mut inv.inv, &state.data.items, crop) {
+                                notice(&mut server, msg.into());
+                                continue;
+                            }
+                            sync.inventory = true;
+                            if let Some(d) = state.deployables.get_mut(id) {
+                                d.crop = None;
+                            }
+                            notice(&mut server, "Harvested 6 red berries and 2 berry seeds".into());
+                            publish_deployable(state, &mut server, *id);
+                        }
+                        Some(crop) => {
+                            let growth = (crop.growth_secs / corrosion_gameplay::deployables::BERRY_GROWTH_SECS * 100.0).round();
+                            notice(&mut server, format!("Berry crop is growing ({growth:.0}%)"));
+                        }
+                    }
+                    continue;
+                }
                 if d.kind == DeployableKind::ToolCupboard {
                     let building = d.attached_to.and_then(|p| state.buildings.find_piece(p)).map(|(b, _)| b.id);
                     let Some(b) = building.and_then(|bid| state.buildings.buildings.iter_mut().find(|b| b.id == bid)) else { continue };
@@ -431,11 +486,16 @@ fn place_deployable(state: &mut ServerState, players: &[Vec3], kind: DeployableK
     // Tool cupboards stand on a floor of a building you are authorised on, one per building.
     let mut attach = None;
     if kind == DeployableKind::ToolCupboard {
-        let hit = state.structures.raycast(aim + Vec3::Y * 0.8, -Vec3::Y, 1.6);
-        let Some((_, StructureHit::Piece(bid, piece))) = hit else {
+        let hit = state.structures.raycast_building_piece(aim + Vec3::Y * 0.8, -Vec3::Y, 1.6);
+        let Some((_, bid, piece)) = hit else {
             return Err("Place the tool cupboard on a floor of your base".into());
         };
-        let b = state.buildings.buildings.iter().find(|b| b.id == bid).ok_or("Place the tool cupboard on a floor of your base")?;
+        let Some((b, p)) = state.buildings.find_piece(piece) else {
+            return Err("Place the tool cupboard on a floor of your base".into());
+        };
+        if b.id != bid || !matches!(p.kind, PieceKind::Foundation | PieceKind::Floor) {
+            return Err("Place the tool cupboard on a floor of your base".into());
+        }
         if !b.is_owner(identity) {
             return Err("You are not authorised to build here".into());
         }
@@ -489,7 +549,7 @@ fn nearest_doorway(state: &ServerState, aim: Vec3) -> Option<(corrosion_world::c
     best.map(|(d, h)| (corrosion_world::collision::RayHit { distance: d, point: aim, normal: Vec3::Y }, h))
 }
 
-/// Burns fuel, smelts and cooks; keeps open-container views in sync.
+/// Burns fuel, grows rain-fed crops; keeps open-container views in sync.
 pub fn tick_deployables(time: Res<Time>, mut state: ResMut<ServerState>, mut server: ResMut<RenetServer>, mut viewers: Query<(&ServerPlayer, &Body, &mut SyncState)>) {
     let dt = time.delta_secs();
     let state = &mut *state;
@@ -520,7 +580,17 @@ pub fn tick_deployables(time: Res<Time>, mut state: ResMut<ServerState>, mut ser
             }
         }
     }
-    for id in toggled.into_iter().chain(filled) {
+    let mut crops_changed = Vec::new();
+    for d in state.deployables.values_mut().filter(|d| d.kind == DeployableKind::PlanterBox) {
+        let Some(crop) = d.crop.as_mut() else { continue };
+        let biome = state.generator.biome_at(d.position.x, d.position.z);
+        let sheltered = state.structures.raycast(d.position + Vec3::Y * 1.1, Vec3::Y, 30.0).is_some();
+        let rain = corrosion_gameplay::weather::rain_exposure(&weather, biome, d.position.y, sheltered);
+        if crop.advance(dt, rain) {
+            crops_changed.push(d.id);
+        }
+    }
+    for id in toggled.into_iter().chain(filled).chain(crops_changed) {
         publish_deployable(state, &mut server, id);
     }
     // Empty loot bags disappear.
@@ -630,5 +700,36 @@ mod research_tests {
         // Nothing left to study; too far away fails too.
         assert!(research(&mut state, DeployableId(7), Vec3::ZERO, &mut known).is_err());
         assert!(research(&mut state, DeployableId(7), Vec3::new(50.0, 0.0, 0.0), &mut known).is_err());
+    }
+}
+
+#[cfg(test)]
+mod farming_tests {
+    use super::*;
+    use corrosion_gameplay::deployables::{BERRY_GROWTH_SECS, CropKind};
+    use corrosion_items::{GameData, ItemStack};
+
+    #[test]
+    fn harvest_is_atomic_when_inventory_is_full() {
+        let data = GameData::builtin();
+        let stone = data.items.expect_id("stone");
+        let mut inventory = PlayerInventory::default();
+        for slot in inventory.main.slots.iter_mut().chain(inventory.hotbar.slots.iter_mut()) {
+            *slot = Some(ItemStack::new(stone, data.items.max_stack(stone)));
+        }
+        let before = inventory.clone();
+        let crop = CropState { kind: CropKind::RedBerry, growth_secs: BERRY_GROWTH_SECS, moisture: 0.0 };
+        assert!(harvest_crop(&mut inventory, &data.items, crop).is_err());
+        assert_eq!(inventory, before, "failed harvest changed inventory");
+    }
+
+    #[test]
+    fn ripe_crop_yields_berries_and_replacement_seeds() {
+        let data = GameData::builtin();
+        let mut inventory = PlayerInventory::default();
+        let crop = CropState { kind: CropKind::RedBerry, growth_secs: BERRY_GROWTH_SECS, moisture: 0.0 };
+        harvest_crop(&mut inventory, &data.items, crop).unwrap();
+        assert_eq!(inventory.count(data.items.expect_id("red_berries")), 6);
+        assert_eq!(inventory.count(data.items.expect_id("berry_seed")), 2);
     }
 }

@@ -11,7 +11,7 @@ use corrosion_network::ServerMessage;
 use crate::environment::TimeOfDay;
 use crate::net::{NetMessage, Session};
 use crate::player::{LocalPlayer, Motor, PlayerCamera};
-use crate::world::RemovedObjects;
+use crate::world::{NodeWeakpoints, RemovedObjects};
 use crate::{AppState, InGameMenu};
 
 pub struct GameStatePlugin;
@@ -68,12 +68,14 @@ impl LocalState {
 fn reset(mut commands: Commands) {
     commands.insert_resource(LocalState::default());
     commands.insert_resource(RemovedObjects::default());
+    commands.insert_resource(NodeWeakpoints::default());
 }
 
 fn apply_messages(
     mut messages: MessageReader<NetMessage>,
     mut local: ResMut<LocalState>,
     removed: Option<ResMut<RemovedObjects>>,
+    weakpoints: Option<ResMut<NodeWeakpoints>>,
     mut tod: ResMut<TimeOfDay>,
     data: Res<crate::net::Data>,
     time: Res<Time>,
@@ -81,6 +83,7 @@ fn apply_messages(
     mut camera: Query<&mut PlayerCamera>,
 ) {
     let Some(mut removed) = removed else { return };
+    let Some(mut weakpoints) = weakpoints else { return };
     for NetMessage(m) in messages.read() {
         match m {
             ServerMessage::Welcome(w) => {
@@ -89,16 +92,19 @@ fn apply_messages(
                     local.push_feed(w.motd.clone(), true);
                 }
             }
-            ServerMessage::WorldState { removed_objects, time_of_day, .. } => {
+            ServerMessage::WorldState { removed_objects, node_weakpoints, time_of_day, .. } => {
                 removed.clear();
                 for id in removed_objects {
                     removed.set_removed(*id, true);
                 }
+                weakpoints.0.clear();
+                weakpoints.0.extend(node_weakpoints.iter().copied());
                 tod.hours = *time_of_day;
             }
             ServerMessage::ObjectsRemoved(ids) => {
                 for id in ids {
                     removed.set_removed(*id, true);
+                    weakpoints.0.remove(id);
                 }
             }
             ServerMessage::ObjectsRestored(ids) => {
@@ -128,6 +134,9 @@ fn apply_messages(
             }
             ServerMessage::NodeHit { health_fraction, .. } => {
                 local.last_hit = Some((*health_fraction, time.elapsed_secs_f64()));
+            }
+            ServerMessage::NodeWeakpoint { id, index } => {
+                weakpoints.0.insert(*id, *index);
             }
             ServerMessage::Notice(text) => {
                 info!("Server notice: {text}");

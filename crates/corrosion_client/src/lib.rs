@@ -42,6 +42,7 @@ pub mod trade_ui;
 pub mod ui;
 pub mod viewmodel;
 pub mod water;
+pub mod weakpoints;
 pub mod weather;
 pub mod world;
 
@@ -132,7 +133,7 @@ pub fn run() {
             grass::GrassPlugin,
             audio::AudioPlugin,
         ))
-        .add_plugins((weather::WeatherPlugin, sky::SkyPlugin, water::WaterPlugin, browser::BrowserPlugin, ruins_view::RuinsViewPlugin, trade_ui::TradeUiPlugin, map_ui::MapPlugin, explosives::ExplosivesPlugin, nametags::NameTagPlugin))
+        .add_plugins((weather::WeatherPlugin, sky::SkyPlugin, water::WaterPlugin, browser::BrowserPlugin, ruins_view::RuinsViewPlugin, trade_ui::TradeUiPlugin, map_ui::MapPlugin, explosives::ExplosivesPlugin, nametags::NameTagPlugin, weakpoints::WeakpointsPlugin))
         .add_systems(OnEnter(AppState::InGame), spawn_local_player)
         .init_resource::<QuitAfterMenu>()
         .add_systems(OnEnter(AppState::MainMenu), (end_session, quit_if_requested).chain().after(net::NetPlugin::end_connection_set()))

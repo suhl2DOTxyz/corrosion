@@ -6,6 +6,36 @@ this file only records what changed and when.
 
 ## 2026-12-01
 
+- **Harvest weakpoints.** Trees and mineable rocks have eight stable, rotating target locations; a
+  server-confirmed hit within 0.28 m doubles tool damage. The current index is saved in `NodeStates`,
+  included in the world snapshot and broadcast after every hit (protocol v9). Markers appear only
+  after a hit: red Xs on tree trunks, white glints on rocks. Verified by a real-UDP test (weak vs
+  normal damage and late-join synchronization), 205 workspace tests and clean Clippy. The focused
+  visual autotest confirms hidden-before/visible-after behavior; inspected
+  `target/weakpoint-glint-final/02_weakpoint_tree.png` and
+  `target/weakpoint-glint-final/04_weakpoint_rock_glint.png`. Ray hits are projected through the
+  forgiving interaction collider to the true surface before matching.
+
+- **Farming (in progress).** Added the shared crop state, appended berry-seed and planter data,
+  and bumped save/protocol versions for synchronized crop state. Rain-fed growth, planting,
+  harvest interactions, visuals and verification are still being implemented. The first
+  graphical run exposed autotest sites that were too sloped or blocked by natural objects; the
+  site selector now checks both elevation and the local 5 m placement footprint before choosing.
+  The base step no longer silently falls back to the player's obstructed starting position when
+  Grassland has no suitable site; it can select another open-land biome and asserts a valid target.
+  The foundation preview was also being aimed from the center of the site at a nearby obstruction;
+  the scripted player now stands at the clear site's edge and looks inward. The multi-piece base
+  sequence now approaches from both sides and spaces placement requests within the server's 6 m range.
+  The latest full run found the temporary weakpoint hatchet contaminating the later crafting count,
+  deployable attempts from outside use range, and snow targets filtered out with building sites.
+  The setup now drops its temporary hatchet, supplies planter/seed items explicitly, approaches
+  deployables locally, and keeps biome-tour targets independent of build-site filters. A focused
+  farming-only run now passes the compact shelter, attached cupboard, storage, rain barrel, planter
+  and seed planting sequence. A death during the wildlife tour could stale the later wetness check;
+  weather coverage now requests a real respawn before measuring rain exposure. The full updated run
+  now passes at 1600×900 Medium (50.1 FPS average, 31 screenshots); growth-to-maturity/harvest
+  balance and a repeat 1080p Low benchmark remain for follow-up.
+
 - **Local server operator console.** Dedicated-server stdin accepts `help`, `status`, `players`,
   `save`, `kick <client-id>`, `announce <message>` and graceful `shutdown`; kick waits briefly
   after sending its notice. Verified: all 204 workspace tests and Clippy pass; a real piped-stdin

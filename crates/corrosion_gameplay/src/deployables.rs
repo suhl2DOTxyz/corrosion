@@ -32,10 +32,12 @@ pub enum DeployableKind {
     LargeBox,
     /// Stands on a building floor; using it (dis)authorises you on that building.
     ToolCupboard,
+    /// Raised garden bed for rain-fed crops.
+    PlanterBox,
 }
 
 impl DeployableKind {
-    pub const ALL: [DeployableKind; 13] = [
+    pub const ALL: [DeployableKind; 14] = [
         DeployableKind::StorageBox,
         DeployableKind::Workbench,
         DeployableKind::Campfire,
@@ -49,6 +51,7 @@ impl DeployableKind {
         DeployableKind::RainBarrel,
         DeployableKind::LargeBox,
         DeployableKind::ToolCupboard,
+        DeployableKind::PlanterBox,
     ];
 
     /// The item that places this deployable (matches `deploys` in items.ron).
@@ -67,6 +70,7 @@ impl DeployableKind {
             DeployableKind::RainBarrel => "rain_barrel",
             DeployableKind::LargeBox => "large_box",
             DeployableKind::ToolCupboard => "tool_cupboard",
+            DeployableKind::PlanterBox => "planter_box",
         }
     }
 
@@ -99,6 +103,7 @@ impl DeployableKind {
             DeployableKind::RainBarrel => "Rain Barrel",
             DeployableKind::LargeBox => "Large Wooden Box",
             DeployableKind::ToolCupboard => "Tool Cupboard",
+            DeployableKind::PlanterBox => "Planter Box",
         }
     }
 
@@ -137,6 +142,7 @@ impl DeployableKind {
             DeployableKind::RainBarrel => 200.0,
             DeployableKind::LargeBox => 300.0,
             DeployableKind::ToolCupboard => 800.0,
+            DeployableKind::PlanterBox => 250.0,
         }
     }
 
@@ -155,6 +161,7 @@ impl DeployableKind {
             DeployableKind::RainBarrel => Vec3::new(0.4, 0.5, 0.4),
             DeployableKind::LargeBox => Vec3::new(0.8, 0.45, 0.45),
             DeployableKind::ToolCupboard => Vec3::new(0.45, 0.95, 0.3),
+            DeployableKind::PlanterBox => Vec3::new(0.9, 0.35, 0.6),
         }
     }
 
@@ -179,6 +186,87 @@ pub const BARREL_FILL_RATE: f32 = 0.25;
 pub const BARREL_SIP: f32 = 25.0;
 /// Workbench recipes are available within this distance of a workbench.
 pub const STATION_RADIUS: f32 = 4.0;
+/// A berry crop reaches harvest after two minutes of watered growth.
+pub const BERRY_GROWTH_SECS: f32 = 120.0;
+/// A planter collects rain like a shallow barrel.
+pub const PLANTER_RAIN_RATE: f32 = 0.25;
+pub const PLANTER_WATER_CAPACITY: f32 = 30.0;
+pub const PLANTER_WATER_USE_RATE: f32 = 0.04;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CropKind {
+    RedBerry,
+}
+
+impl CropKind {
+    pub fn seed_item(self) -> &'static str {
+        match self {
+            CropKind::RedBerry => "berry_seed",
+        }
+    }
+
+    pub fn harvest(self) -> [(&'static str, u16); 2] {
+        match self {
+            CropKind::RedBerry => [("red_berries", 6), ("berry_seed", 2)],
+        }
+    }
+}
+
+/// Server-authoritative planted crop state; moisture and growth are saved with its planter.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CropState {
+    pub kind: CropKind,
+    pub growth_secs: f32,
+    pub moisture: f32,
+}
+
+impl CropState {
+    pub fn new(kind: CropKind) -> Self {
+        Self { kind, growth_secs: 0.0, moisture: 0.0 }
+    }
+
+    /// Growth stage 0–3; stage 3 is ready to harvest.
+    pub fn stage(self) -> u8 {
+        if self.growth_secs >= BERRY_GROWTH_SECS {
+            3
+        } else if self.growth_secs >= BERRY_GROWTH_SECS * 2.0 / 3.0 {
+            2
+        } else if self.growth_secs >= BERRY_GROWTH_SECS / 3.0 {
+            1
+        } else {
+            0
+        }
+    }
+
+    pub fn ready(self) -> bool {
+        self.stage() == 3
+    }
+
+    /// Adds rainwater, then advances only for the time supported by available moisture.
+    /// Returns true when the visible growth stage changes.
+    pub fn advance(&mut self, dt: f32, rain: f32) -> bool {
+        if !dt.is_finite() || dt <= 0.0 {
+            return false;
+        }
+        let old_stage = self.stage();
+        if !self.growth_secs.is_finite() {
+            self.growth_secs = 0.0;
+        }
+        if !self.moisture.is_finite() {
+            self.moisture = 0.0;
+        }
+        self.growth_secs = self.growth_secs.clamp(0.0, BERRY_GROWTH_SECS);
+        self.moisture = self.moisture.clamp(0.0, PLANTER_WATER_CAPACITY);
+        let rain = if rain.is_finite() { rain.clamp(0.0, 1.0) } else { 0.0 };
+        self.moisture = (self.moisture + rain * PLANTER_RAIN_RATE * dt).min(PLANTER_WATER_CAPACITY);
+        if self.moisture > 0.0 && self.growth_secs < BERRY_GROWTH_SECS {
+            let grown = dt.min(self.moisture / PLANTER_WATER_USE_RATE);
+            self.growth_secs = (self.growth_secs + grown).min(BERRY_GROWTH_SECS);
+            self.moisture = (self.moisture - grown * PLANTER_WATER_USE_RATE).max(0.0);
+        }
+        old_stage != self.stage()
+    }
+}
 
 /// A placed object.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -204,6 +292,9 @@ pub struct Deployable {
     /// Doors are mounted in a doorway piece.
     #[serde(default)]
     pub attached_to: Option<PieceId>,
+    /// Planted crop, if this is a planter box. Missing in older saves and protocol versions.
+    #[serde(default)]
+    pub crop: Option<CropState>,
 }
 
 impl Deployable {
@@ -222,6 +313,7 @@ impl Deployable {
             process_timer: 0.0,
             wood_burnt: 0,
             attached_to: None,
+            crop: None,
         }
     }
 
@@ -388,5 +480,56 @@ mod tests {
         d.active = true;
         let open = d.shape().unwrap();
         assert_ne!(closed, open);
+    }
+
+    #[test]
+    fn crops_require_water_and_advance_through_harvest_stages() {
+        let mut crop = CropState::new(CropKind::RedBerry);
+        assert!(!crop.advance(40.0, 0.0));
+        assert_eq!(crop.growth_secs, 0.0, "dry crops should wait for rain");
+        assert!(crop.advance(40.0, 1.0));
+        assert_eq!(crop.stage(), 1);
+        assert!(crop.advance(40.0, 1.0));
+        assert_eq!(crop.stage(), 2);
+        assert!(crop.advance(40.0, 1.0));
+        assert!(crop.ready());
+        assert_eq!(crop.kind.harvest(), [("red_berries", 6), ("berry_seed", 2)]);
+    }
+
+    #[test]
+    fn old_deployable_records_default_to_no_crop() {
+        #[derive(Serialize)]
+        struct VersionThreeDeployable {
+            id: DeployableId,
+            kind: DeployableKind,
+            position: Vec3,
+            yaw: f32,
+            owner: String,
+            health: f32,
+            container: Option<Inventory>,
+            active: bool,
+            fuel_left: f32,
+            process_timer: f32,
+            wood_burnt: u32,
+            attached_to: Option<PieceId>,
+        }
+        let current = Deployable::new(DeployableId(1), DeployableKind::StorageBox, Vec3::ZERO, 0.0, "old-save");
+        let old = ron::to_string(&VersionThreeDeployable {
+            id: current.id,
+            kind: current.kind,
+            position: current.position,
+            yaw: current.yaw,
+            owner: current.owner,
+            health: current.health,
+            container: current.container,
+            active: current.active,
+            fuel_left: current.fuel_left,
+            process_timer: current.process_timer,
+            wood_burnt: current.wood_burnt,
+            attached_to: current.attached_to,
+        })
+        .unwrap();
+        let d: Deployable = ron::from_str(&old).unwrap();
+        assert_eq!(d.crop, None);
     }
 }

@@ -13,7 +13,7 @@ use corrosion_network::ServerMessage;
 
 use crate::net::{NetMessage, Session};
 use crate::objects::{ObjectMaterial, to_mesh};
-use crate::structure_models::{deployable_mesh, piece_mesh};
+use crate::structure_models::{crop_mesh, deployable_mesh, piece_mesh};
 use crate::{AppState, InGameMenu};
 
 pub struct StructuresPlugin;
@@ -54,6 +54,7 @@ impl ClientStructures {
 pub struct StructureMeshes {
     pub pieces: HashMap<(PieceKind, Tier), Handle<Mesh>>,
     pub deployables: HashMap<DeployableKind, Handle<Mesh>>,
+    crops: HashMap<u8, Handle<Mesh>>,
     flame: Handle<Mesh>,
     flame_material: Handle<StandardMaterial>,
 }
@@ -75,9 +76,11 @@ fn build_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ma
         }
     }
     let deployables = DeployableKind::ALL.iter().map(|k| (*k, meshes.add(to_mesh(deployable_mesh(*k))))).collect();
+    let crops = (0..=3).map(|stage| (stage, meshes.add(to_mesh(crop_mesh(stage))))).collect();
     commands.insert_resource(StructureMeshes {
         pieces,
         deployables,
+        crops,
         flame: meshes.add(Cone { radius: 0.22, height: 0.6 }),
         flame_material: materials.add(StandardMaterial {
             base_color: Color::srgb(1.0, 0.55, 0.15),
@@ -262,6 +265,12 @@ fn sync_views(
                         Transform::from_xyz(0.0, light_y, flame_z - 0.3),
                     ));
                 });
+            }
+            if d.kind == DeployableKind::PlanterBox
+                && let Some(crop) = d.crop
+                && let Some(mesh) = meshes.crops.get(&crop.stage())
+            {
+                ec.with_child((Mesh3d(mesh.clone()), MeshMaterial3d(material.0.clone()), Transform::from_xyz(0.0, 0.36, 0.0)));
             }
             ec.id()
         };

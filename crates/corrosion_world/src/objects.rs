@@ -166,9 +166,50 @@ pub struct WorldObject {
     pub variant: u8,
 }
 
+/// Number of stable weakpoint locations available on hit-gatherable objects.
+pub const WEAKPOINT_COUNT: u8 = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ObjectWeakpoint {
+    pub position: Vec3,
+    pub normal: Vec3,
+}
+
+pub fn default_weakpoint_index(id: ObjectId) -> u8 {
+    ((id.0 ^ (id.0 >> 29) ^ (id.0 >> 47)) % WEAKPOINT_COUNT as u64) as u8
+}
+
 impl WorldObject {
     pub fn collider(&self) -> Option<Shape> {
         self.kind.collider(self.position, self.scale)
+    }
+
+    /// Stable marker position on this object's collision surface.
+    pub fn weakpoint(&self, index: u8) -> Option<ObjectWeakpoint> {
+        let phase = (self.id.0.rotate_left(19) as u32 as f32 / u32::MAX as f32) * std::f32::consts::TAU;
+        match self.collider()? {
+            Shape::Cylinder { base, radius, height } => {
+                let i = index % WEAKPOINT_COUNT;
+                let angle = phase + (i % 4) as f32 * std::f32::consts::FRAC_PI_2;
+                let normal = Vec3::new(angle.cos(), 0.0, angle.sin());
+                let level = if i < 4 { 0.12 } else { 0.22 };
+                Some(ObjectWeakpoint {
+                    position: base + Vec3::Y * (height * level) + normal * (radius + 0.025),
+                    normal,
+                })
+            }
+            Shape::Sphere { center, radius } => {
+                // Keep mineable-rock glints on the visible upper hemisphere, not underneath buried stones.
+                const HEIGHTS: [f32; WEAKPOINT_COUNT as usize] = [0.72, 0.85, 0.66, 0.93, 0.78, 0.88, 0.69, 0.96];
+                let i = index % WEAKPOINT_COUNT;
+                let y = HEIGHTS[i as usize];
+                let angle = phase + i as f32 * 2.399_963_1;
+                let horizontal = (1.0 - y * y).sqrt();
+                let normal = Vec3::new(angle.cos() * horizontal, y, angle.sin() * horizontal);
+                Some(ObjectWeakpoint { position: center + normal * (radius + 0.025), normal })
+            }
+            _ => None,
+        }
     }
 
     /// Bounding volume used for interaction ray casts (slightly generous).
@@ -384,6 +425,28 @@ mod tests {
             assert_eq!(id.chunk(), ChunkCoord::new(x, z));
             assert_eq!(id.index(), i);
         }
+    }
+
+    #[test]
+    fn weakpoints_are_stable_and_lie_on_object_surfaces() {
+        let tree = WorldObject {
+            id: ObjectId::new(ChunkCoord::new(2, 3), 9),
+            kind: ObjectKind::OakTree,
+            position: Vec3::new(10.0, 4.0, -5.0),
+            yaw: 0.0,
+            scale: 1.1,
+            variant: 0,
+        };
+        let first = tree.weakpoint(0).unwrap();
+        assert_eq!(first, tree.weakpoint(0).unwrap());
+        let second = tree.weakpoint(1).unwrap();
+        assert!(first.position.distance(second.position) > 0.3);
+        assert!(tree.collider().unwrap().distance_to(first.position) < 0.04);
+        assert!((first.normal.length() - 1.0).abs() < 1e-5);
+
+        let rock = WorldObject { kind: ObjectKind::StoneNode, ..tree };
+        let spot = rock.weakpoint(5).unwrap();
+        assert!(rock.collider().unwrap().distance_to(spot.position) < 0.04);
     }
 
     #[test]

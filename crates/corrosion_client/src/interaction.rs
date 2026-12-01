@@ -171,6 +171,7 @@ fn update_look_target(
     removed: Res<RemovedObjects>,
     nodes: Option<Res<Nodes>>,
     data: Res<Data>,
+    local: Res<LocalState>,
     binds: Res<Keybinds>,
     cam: Query<&GlobalTransform, With<PlayerCamera>>,
     items: Query<(&RemoteEntity, &DroppedItemView)>,
@@ -240,7 +241,17 @@ fn update_look_target(
         && let Some(d) = structures.deployables.get(&id)
     {
         let cupboard_of = |d: &corrosion_gameplay::deployables::Deployable| d.attached_to.and_then(|p| structures.buildings.find_piece(p)).map(|(b, _)| b.id);
-        let action = if d.kind == corrosion_gameplay::deployables::DeployableKind::ToolCupboard {
+        let action = if d.kind == corrosion_gameplay::deployables::DeployableKind::PlanterBox {
+            match d.crop {
+                Some(crop) if crop.ready() => "Harvest ripe red berries".to_string(),
+                Some(crop) => {
+                    let growth = (crop.growth_secs / corrosion_gameplay::deployables::BERRY_GROWTH_SECS * 100.0).round();
+                    format!("Berry crop growing ({growth:.0}%)")
+                }
+                None if local.active_item().is_some_and(|s| data.0.items.get(s.item).id == "berry_seed") => "Plant berry seeds".to_string(),
+                None => "Planter box (hold berry seeds)".to_string(),
+            }
+        } else if d.kind == corrosion_gameplay::deployables::DeployableKind::ToolCupboard {
             match cupboard_of(d) {
                 Some(b) if structures.is_mine(b) => "Deauthorise yourself".to_string(),
                 Some(_) => "Authorise (build, upgrade, open doors)".to_string(),

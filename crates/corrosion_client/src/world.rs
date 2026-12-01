@@ -44,6 +44,10 @@ pub struct RemovedObjects {
     revisions: HashMap<ChunkCoord, u64>,
 }
 
+/// Shared weakpoint marker index for partially damaged natural resource nodes.
+#[derive(Resource, Default)]
+pub struct NodeWeakpoints(pub HashMap<ObjectId, u8>);
+
 impl RemovedObjects {
     pub fn contains(&self, id: ObjectId) -> bool {
         self.set.contains(&id)
