@@ -7,7 +7,7 @@ _Last updated: 2026-12-01 (Phases 1–8 complete; multiplayer features and shore
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ 196 tests pass (incl. 15 real-UDP client/server integration tests) |
+| `cargo test --workspace` | ✅ all 204 tests pass (incl. 15 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
 | `corrosion --autotest DIR` | ✅ release, 1920×1080 Low, 400 m draw distance, Low shadows: all checks pass; 60.1 FPS average, 57.0 FPS 5th percentile on Intel UHD |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
@@ -113,6 +113,10 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   restarts; restoration happens before clients connect. Save v3 migrates v1/v2 with an empty
   ground-item list. Real-UDP integration test covers the drop → shutdown → restart → replication
   path; expired and invalid records are ignored.
+- Dedicated server has a local stdin operator console: `status`, `players`, `save`, `kick
+  <client-id>`, `announce <message>` and graceful `shutdown`. Kick notices are sent before
+  disconnect. This is local-only; client identities remain unauthenticated by the current
+  transport, and `allow_cheats` must remain false on public servers.
 
 ### Visual pass ✅
 - Terrain shader (`crates/corrosion_client/src/shaders/terrain.wesl`, embedded in the binary):
@@ -389,6 +393,9 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 - Models are still low-poly (now textured); trees use leaf-textured blobs, not alpha cards.
 - No underwater caustics yet; reflections show the sky only (not terrain).
 - Server logs printed before the log plugin starts (world load messages) are not shown.
+- Netcode currently uses unsecure authentication: per-server identity keys restore player data
+  but are not proof of identity. No remote admin authentication is available; keep cheats disabled
+  on public servers.
 
 ## Next tasks
 

@@ -21,6 +21,7 @@ fn main() {
         println!("  --save-dir <dir>   override save directory");
         println!("  --eos              also accept players over Epic Online Services (join code; needs the");
         println!("                     EOS SDK library and ~/.config/corrosion/eos.toml credentials)");
+        println!("  stdin console      help, status, players, save, kick <client-id>, announce <message>, shutdown");
         return;
     }
 

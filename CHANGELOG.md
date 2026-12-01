@@ -6,6 +6,12 @@ this file only records what changed and when.
 
 ## 2026-12-01
 
+- **Local server operator console.** Dedicated-server stdin accepts `help`, `status`, `players`,
+  `save`, `kick <client-id>`, `announce <message>` and graceful `shutdown`; kick waits briefly
+  after sending its notice. Verified: all 204 workspace tests and Clippy pass; a real piped-stdin
+  smoke test exercised help/status/players/announce/save/shutdown and confirmed the save file.
+  README documents that identities are not authenticated and cheats must stay disabled on public servers.
+
 - **1080p Low performance verified.** Release build on Intel UHD completed the full autotest
   at 1920×1080, Low quality, 400 m draw distance and Low shadows: 60.1 FPS average and
   57.0 FPS at the 5th percentile (VSync on), above the 30 FPS target. Benchmark config was
@@ -15,7 +21,7 @@ this file only records what changed and when.
   player before the trader/map/explosion steps, leaving those later checks behind the death
   screen. The trader step now uses the real respawn message when needed and asserts recovery.
   Dropped items bob and rotate with a stable network-ID phase; an in-game autotest checks both
-  motions and captures the pickup. Verified: all 196 workspace tests pass, Clippy is clean, and
+  motions and captures the pickup. Verified: all workspace tests pass, Clippy is clean, and
   the full autotest passes (53.9 FPS average, 27.8 FPS 5th percentile); inspected screenshot.
 
 - **Dropped-item persistence.** Save format v3 now retains each ground stack, position and

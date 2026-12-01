@@ -230,7 +230,16 @@ Open UDP port 28015 (default) in your firewall. Players choose **Connect to
 server** in the main menu and enter `host:port`. There are no accounts: each
 client keeps a random identity key per server (in
 `~/.config/corrosion/identities.toml`), which the server uses to restore that
-player's character. `Ctrl+C` saves the world and shuts the server down cleanly.
+player's character. These identities are not authenticated credentials; the
+current network transport does not provide account authentication. `Ctrl+C`
+saves the world and shuts the server down cleanly.
+
+When launched with stdin attached, the dedicated server also accepts local
+operator commands: `help`, `status`, `players`, `save`, `kick <client-id>`,
+`announce <message>` and `shutdown`. Use the client ID shown by `players` when
+kicking. This console is local to the server process; remote admin authentication
+is not implemented. Keep `allow_cheats = false` on public servers, since it enables
+commands for every connected client.
 
 Single-player worlds are saved to `~/.local/share/corrosion/saves/singleplayer/`.
 Press **Enter** to chat. Single player enables the admin commands `/tp x z`,

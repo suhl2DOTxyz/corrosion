@@ -10,6 +10,7 @@ pub mod combat;
 pub mod config;
 pub mod net;
 pub mod master;
+pub mod operator;
 pub mod persistence;
 pub mod players;
 pub mod query;
@@ -66,6 +67,13 @@ impl Plugin for ServerPlugin {
             .add_systems(PostUpdate, (players::sync_players, world::replicate).chain().before(RenetSend))
             .add_systems(Update, query::answer_queries)
             .add_systems(Update, trade::handle_trades.after(players::handle_actions))
+            .add_systems(
+                Update,
+                operator::process_console
+                    .after(world::autosave)
+                    .before(world::handle_shutdown)
+                    .run_if(resource_exists::<operator::OperatorConsole>),
+            )
             .init_resource::<ruin_sites::RuinSites>()
             .add_systems(Update, ruin_sites::manage_ruins.after(animals::tick_animals));
     }
@@ -169,6 +177,8 @@ pub fn run_dedicated(config: ServerConfig, shutdown: ShutdownSignal) -> Result<(
     let query = query::QuerySocket::bind(config.bind_address, config.port);
     let state = load_state(config)?;
     let mut app = build_app(state, socket, query, shutdown, true)?;
+    let (_console, _reader) = operator::start_console()?;
+    app.insert_resource(_console);
     info!("CORROSION server listening on udp://{addr}");
     app.run();
     Ok(())
