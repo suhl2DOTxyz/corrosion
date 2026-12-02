@@ -93,8 +93,8 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   deployables; shared obstruction test.
 - Server: Build/Upgrade/Demolish/Rotate (building plan / hammer required), Deploy, doors,
   container sessions with range checks, burning/smelting ticks, crafting stations, campfire
-  warmth, sleeping-bag respawn. Saves v6 (buildings, deployables, unexpired dropped items, crop
-  states and node weakpoint positions); older v1–v5 saves migrate with missing fields defaulted.
+  warmth, sleeping-bag respawn. Saves v7 (buildings, deployables, unexpired dropped items, crop
+  states and node weakpoint positions); older v1–v6 saves migrate with missing fields defaulted.
 - Client: piece/deployable meshes per tier (sticks, planks, bricks, rusty sheets), live ghost
   preview (green/red) using the shared validation, R rotate, RMB piece menu, hammer menu,
   container screen (drag & drop + shift-click between container and inventory, light fires),
