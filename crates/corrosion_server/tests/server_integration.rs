@@ -1260,6 +1260,29 @@ fn planter_planting_and_crop_state_survive_server_restart() {
     assert_eq!(mushroom_crop.kind, CropKind::Mushroom);
     assert_eq!(player.count(&reg, "mushroom_spore"), 0, "planting should consume the spores");
 
+    equip(&mut player, &reg, "planter_box", 3);
+    let mut hemp_planter = None;
+    for k in 0..24 {
+        let angle = k as f32 * 0.4;
+        let point = player.position + Vec3::new(angle.cos(), 0.0, angle.sin()) * 2.5;
+        player.send(&ClientMessage::Deploy {
+            aim: Vec3::new(point.x, world.ground_height(point.x, point.z), point.z),
+            yaw: 0.0,
+        });
+        player.pump(Duration::from_millis(250));
+        hemp_planter = player.deployables.values().find(|d| d.kind == DeployableKind::PlanterBox && d.id != planter.id && d.id != mushroom_planter.id).cloned();
+        if hemp_planter.is_some() {
+            break;
+        }
+    }
+    let hemp_planter = hemp_planter.unwrap_or_else(|| panic!("no third planter placed: {:?}", player.notices));
+    equip(&mut player, &reg, "hemp_seed", 3);
+    player.send(&ClientMessage::UseDeployable { id: hemp_planter.id });
+    player.pump(Duration::from_millis(300));
+    let hemp_crop = player.deployables[&hemp_planter.id.0].crop.expect("hemp seeds should plant");
+    assert_eq!(hemp_crop.kind, CropKind::Hemp);
+    assert_eq!(player.count(&reg, "hemp_seed"), 0, "planting should consume the seeds");
+
     player.transport.disconnect();
     drop(player);
     std::thread::sleep(Duration::from_millis(150));
@@ -1273,6 +1296,8 @@ fn planter_planting_and_crop_state_survive_server_restart() {
     assert_eq!(saved.kind, CropKind::RedBerry);
     let saved_mushroom = returning.deployables.get(&mushroom_planter.id.0).and_then(|d| d.crop).expect("mushroom crop should survive restart");
     assert_eq!(saved_mushroom.kind, CropKind::Mushroom);
+    let saved_hemp = returning.deployables.get(&hemp_planter.id.0).and_then(|d| d.crop).expect("hemp crop should survive restart");
+    assert_eq!(saved_hemp.kind, CropKind::Hemp);
     drop(server);
     let _ = std::fs::remove_dir_all(&save);
 }

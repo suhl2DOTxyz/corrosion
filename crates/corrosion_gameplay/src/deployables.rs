@@ -189,6 +189,7 @@ pub const STATION_RADIUS: f32 = 4.0;
 /// A berry crop reaches harvest after two minutes of watered growth.
 pub const BERRY_GROWTH_SECS: f32 = 120.0;
 pub const MUSHROOM_GROWTH_SECS: f32 = 150.0;
+pub const HEMP_GROWTH_SECS: f32 = 160.0;
 /// A planter collects rain like a shallow barrel.
 pub const PLANTER_RAIN_RATE: f32 = 0.25;
 pub const PLANTER_WATER_CAPACITY: f32 = 30.0;
@@ -198,15 +199,17 @@ pub const PLANTER_WATER_USE_RATE: f32 = 0.04;
 pub enum CropKind {
     RedBerry,
     Mushroom,
+    Hemp,
 }
 
 impl CropKind {
-    pub const ALL: [CropKind; 2] = [CropKind::RedBerry, CropKind::Mushroom];
+    pub const ALL: [CropKind; 3] = [CropKind::RedBerry, CropKind::Mushroom, CropKind::Hemp];
 
     pub fn seed_item(self) -> &'static str {
         match self {
             CropKind::RedBerry => "berry_seed",
             CropKind::Mushroom => "mushroom_spore",
+            CropKind::Hemp => "hemp_seed",
         }
     }
 
@@ -218,6 +221,7 @@ impl CropKind {
         match self {
             CropKind::RedBerry => "red berries",
             CropKind::Mushroom => "mushrooms",
+            CropKind::Hemp => "hemp",
         }
     }
 
@@ -225,6 +229,7 @@ impl CropKind {
         match self {
             CropKind::RedBerry => BERRY_GROWTH_SECS,
             CropKind::Mushroom => MUSHROOM_GROWTH_SECS,
+            CropKind::Hemp => HEMP_GROWTH_SECS,
         }
     }
 
@@ -232,6 +237,7 @@ impl CropKind {
         match self {
             CropKind::RedBerry => [("red_berries", 6), ("berry_seed", 2)],
             CropKind::Mushroom => [("mushroom", 4), ("mushroom_spore", 2)],
+            CropKind::Hemp => [("cloth", 8), ("hemp_seed", 2)],
         }
     }
 }
@@ -535,6 +541,21 @@ mod tests {
         assert!(crop.advance(50.0, 1.0));
         assert!(crop.ready());
         assert_eq!(crop.kind.harvest(), [("mushroom", 4), ("mushroom_spore", 2)]);
+    }
+
+    #[test]
+    fn hemp_seeds_grow_in_rain_and_return_fiber_and_seeds() {
+        let mut crop = CropState::new(CropKind::Hemp);
+        assert_eq!(CropKind::from_seed_item("hemp_seed"), Some(CropKind::Hemp));
+        assert!(!crop.advance(60.0, 0.0));
+        assert_eq!(crop.growth_secs, 0.0);
+        assert!(crop.advance(60.0, 1.0));
+        assert_eq!(crop.stage(), 1);
+        assert!(crop.advance(60.0, 1.0));
+        assert_eq!(crop.stage(), 2);
+        assert!(crop.advance(40.0, 1.0));
+        assert!(crop.ready());
+        assert_eq!(crop.kind.harvest(), [("cloth", 8), ("hemp_seed", 2)]);
     }
 
     #[test]

@@ -251,4 +251,7 @@
     (id: "mushroom_spore", name: "Mushroom Spores", category: Resource, stack: 50,
      description: "Plant in a rain-fed planter to grow edible mushrooms.",
      icon: (shape: "berry", primary: (0.58, 0.34, 0.18), secondary: (0.86, 0.82, 0.7))),
+    (id: "hemp_seed", name: "Hemp Seeds", category: Resource, stack: 50,
+     description: "Plant in a rain-fed planter to grow fibre-rich hemp.",
+     icon: (shape: "berry", primary: (0.34, 0.49, 0.22), secondary: (0.46, 0.34, 0.2))),
 ]

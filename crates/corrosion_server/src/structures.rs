@@ -710,7 +710,7 @@ mod research_tests {
 #[cfg(test)]
 mod farming_tests {
     use super::*;
-    use corrosion_gameplay::deployables::{BERRY_GROWTH_SECS, CropKind, MUSHROOM_GROWTH_SECS};
+    use corrosion_gameplay::deployables::{BERRY_GROWTH_SECS, CropKind, HEMP_GROWTH_SECS, MUSHROOM_GROWTH_SECS};
     use corrosion_items::{GameData, ItemStack};
 
     #[test]
@@ -745,5 +745,15 @@ mod farming_tests {
         harvest_crop(&mut inventory, &data.items, crop).unwrap();
         assert_eq!(inventory.count(data.items.expect_id("mushroom")), 4);
         assert_eq!(inventory.count(data.items.expect_id("mushroom_spore")), 2);
+    }
+
+    #[test]
+    fn ripe_hemp_crop_yields_cloth_and_replacement_seeds() {
+        let data = GameData::builtin();
+        let mut inventory = PlayerInventory::default();
+        let crop = CropState { kind: CropKind::Hemp, growth_secs: HEMP_GROWTH_SECS, moisture: 0.0 };
+        harvest_crop(&mut inventory, &data.items, crop).unwrap();
+        assert_eq!(inventory.count(data.items.expect_id("cloth")), 8);
+        assert_eq!(inventory.count(data.items.expect_id("hemp_seed")), 2);
     }
 }

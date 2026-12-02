@@ -403,6 +403,7 @@ pub fn crop_mesh(kind: CropKind, stage: u8) -> MeshBuilder {
     let kind_seed = match kind {
         CropKind::RedBerry => 0,
         CropKind::Mushroom => 1,
+        CropKind::Hemp => 2,
     };
     let mut m = MeshBuilder { surface: Surface::Foliage, ..Default::default() };
     let mut rng = Pcg32::new(0x0BE2_21E5 ^ kind_seed ^ stage as u64);
@@ -443,6 +444,28 @@ pub fn crop_mesh(kind: CropKind, stage: u8) -> MeshBuilder {
                     |_, _| None,
                 );
             }
+            CropKind::Hemp => {
+                let stem_height = 0.18 + stage as f32 * 0.16;
+                let top = base + Vec3::Y * stem_height;
+                m.surface = Surface::Plain;
+                m.cylinder(base, top, 0.025, 0.02, 5, [0.26, 0.38, 0.13], &mut rng, false);
+                m.surface = Surface::Foliage;
+                let leaf_length = 0.09 + stage as f32 * 0.025;
+                for leaf in 0..5 {
+                    let angle = leaf as f32 * std::f32::consts::TAU / 5.0;
+                    let direction = Vec3::new(angle.cos(), 0.15, angle.sin()).normalize();
+                    let anchor = base + Vec3::Y * (stem_height * (0.25 + leaf as f32 * 0.13));
+                    m.blob(
+                        anchor + direction * leaf_length * 0.55,
+                        Vec3::new(leaf_length, 0.035, leaf_length * 0.24),
+                        false,
+                        0.08,
+                        [0.28, 0.48, 0.16],
+                        &mut rng,
+                        |_, _| None,
+                    );
+                }
+            }
         }
     }
     m
@@ -471,5 +494,6 @@ mod tests {
         }
         assert!(crop_mesh(CropKind::RedBerry, 3).vertex_count() > crop_mesh(CropKind::RedBerry, 2).vertex_count(), "ripe crops need visible fruit geometry");
         assert_ne!(crop_mesh(CropKind::RedBerry, 1).positions, crop_mesh(CropKind::Mushroom, 1).positions);
+        assert_ne!(crop_mesh(CropKind::Hemp, 1).positions, crop_mesh(CropKind::Mushroom, 1).positions);
     }
 }

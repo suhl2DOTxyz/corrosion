@@ -7,7 +7,7 @@ _Last updated: 2026-12-01 (Phases 1–8 complete; multiplayer features and shore
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ all 227 tests pass (incl. 17 real-UDP client/server integration tests) |
+| `cargo test --workspace` | ✅ all 209 tests pass (incl. 17 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
 | `corrosion --autotest DIR` | ✅ Full run passes at 1600×900 Medium (40.0 FPS avg, 30.3 p5) and 1920×1080 Low (55.4 avg, 25.9 p5). Low p5 misses the 30 FPS target; A/B results vary with system load. |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
@@ -47,14 +47,14 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - Server-authoritative gathering, node health and depletion, timed respawn (`assets/data/nodes.ron`).
 - Tree and rock weakpoints: eight stable surface locations rotate after each hit; a confirmed hit
   deals 2× gather damage. The marker index is saved in `NodeStates`, sent in world state and
-  broadcast to clients (current protocol v10). Markers appear only after a hit: red Xs on trunks, small
+  broadcast to clients (current protocol v11). Markers appear only after a hit: red Xs on trunks, small
   white glints on rocks.
 - Real-UDP test verifies doubled weakpoint damage, normal damage at the previous marker, and the
   current marker index for both a connected client and a late joiner; a unit test covers rock damage.
   Focused visual autotest checks hidden-before/visible-after behavior and captures both marker styles.
 
 ### Phase 3 — Survival gameplay ✅
-- `corrosion_items`: data-driven items (`assets/data/items.ron`, 66 items) and recipes
+- `corrosion_items`: data-driven items (`assets/data/items.ron`, 67 items) and recipes
   (`assets/data/recipes.ron`), inventories (stack/split/move/swap/wear rules), crafting
   queue with refund on cancel. Data is compiled in; servers may override via `data_dir`.
 - `corrosion_gameplay::survival`: health, food, water, stamina, felt temperature (clothing
@@ -68,16 +68,15 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - Settings menu (display, graphics, audio, mouse, key rebinding) — all options work.
 
 ### Farming foundation ✅
-- Data-driven `planter_box`, `berry_seed`, and `mushroom_spore`; plant a seed or spore in an outdoor
-  planter. Rain supplies moisture; crops advance through four visible stages and are harvested for
-  food plus replacement seeds/spores. Growth, moisture, crop kind and stage are server-authoritative.
-- Crop state is part of the planter deployable and persists in save v6; protocol v10 carries crop
-  kinds in the existing deployable messages. Tests cover wet/dry growth for both species, stage
-  changes, atomic harvest capacity, seed selection, and restart persistence of berry and mushroom crops.
-- Client has procedural planter, berry-vine and mushroom-cap meshes. The 120 s farming-only test
-  verifies berry stages 1–3, harvests 6 berries plus 2 seeds, and inspects the ripe fruit/empty planter
-  captures. Mushroom planting is covered by UDP restart tests and mushroom mesh stages by unit tests.
-- Remaining: add more crop types and balance the growth/yield loop with playtesting.
+- Data-driven `planter_box`, `berry_seed`, `mushroom_spore` and `hemp_seed`; plant a seed/spore in an
+  outdoor planter. Rain supplies moisture; three crops advance through four visible stages and yield
+  their resources plus replacement seeds/spores. Growth, moisture, crop kind and stage are server-authoritative.
+- Crop state is part of the planter deployable and persists in save v7; protocol v11 carries all crop
+  kinds in the deployable state. Tests cover wet/dry growth for all species, species rewards, atomic
+  harvest capacity, seed selection, and restart persistence of berry, mushroom and hemp crops.
+- Client has procedural planter, berry-vine, mushroom-cap and hemp-leaf meshes. The 120 s farming-only
+  test verifies berry stages 1–3 and harvests 6 berries plus 2 seeds; ripe fruit/empty planter captures
+  were visually reviewed. More crop varieties and balance remain follow-ups.
 
 ### Phase 4 — Building ✅
 - `corrosion_gameplay::building`: per-building 3 m grid with typed slots (cell floor, cell
@@ -129,7 +128,7 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - Client: connect flow (single player or direct IP), snapshot interpolation of remote players
   (animated low-poly figures) and dropped items (gently bobbing and spinning), disconnect handling.
 - Dropped items retain their stack, position and remaining world-clock lifetime across server
-  restarts; restoration happens before clients connect. Save v6 migrates v1–v5 with an empty
+  restarts; restoration happens before clients connect. Save v7 migrates v1–v6 with an empty
   ground-item list. Real-UDP integration test covers the drop → shutdown → restart → replication
   path; expired and invalid records are ignored.
 - Dedicated server has a local stdin operator console: `status`, `players`, `save`, `kick
@@ -435,7 +434,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 ```sh
 cd ~/Documents/corrosion
 cargo build                                  # debug build (deps optimised)
-cargo test --workspace                       # 227 tests incl. UDP integration tests
+cargo test --workspace                       # 209 tests incl. UDP integration tests
 cargo clippy --workspace --all-targets
 cargo run                                    # play
 ./target/debug/corrosion --autotest /tmp/at  # end-to-end checks + screenshots, exit code = result

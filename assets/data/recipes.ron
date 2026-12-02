@@ -70,4 +70,5 @@
     (id: "berry_seed", output: "berry_seed", amount: 2, inputs: [("red_berries", 4)], time: 5.0),
     (id: "planter_box", output: "planter_box", inputs: [("wood", 200), ("stone", 50), ("rope", 2)], time: 12.0),
     (id: "mushroom_spore", output: "mushroom_spore", amount: 2, inputs: [("mushroom", 4)], time: 5.0),
+    (id: "hemp_seed", output: "hemp_seed", amount: 2, inputs: [("cloth", 4)], time: 6.0),
 ]

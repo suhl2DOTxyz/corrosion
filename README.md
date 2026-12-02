@@ -24,11 +24,11 @@ headless dedicated server.
   per chunk into single draw calls with 3 LODs, and collidable
 - Server-authoritative gathering (trees, stone, metal and sulfur ore, hemp, berries)
   with tool tiers, durability and respawning resource nodes
-- Farming foundation: craft a planter and berry or mushroom seeds; rain waters growth, and harvesting
-  a ripe crop returns food plus replacement seeds/spores
+- Farming foundation: craft a planter and berry, mushroom or hemp seeds; rain waters growth, and
+  harvesting a ripe crop returns its resources plus replacement seeds/spores
 - Weakpoints appear on trees and mineable rocks once they are worked: red Xs on tree trunks,
   small white glints on rocks. Hitting the active marker with a gathering tool deals 2× damage
-- Data-driven items (66) and recipes ([`assets/data`](assets/data)); inventory with
+- Data-driven items (67) and recipes ([`assets/data`](assets/data)); inventory with
   stacking, splitting, drag & drop, equipment slots, hotbar; crafting queue with cancel/refund
 - Survival: health, food, water, stamina, body temperature (clothing insulation,
   wetness, day/night), bleeding, starvation, fall damage, death and respawn
