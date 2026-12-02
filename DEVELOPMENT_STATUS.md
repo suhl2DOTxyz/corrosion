@@ -7,9 +7,9 @@ _Last updated: 2026-12-01 (Phases 1–8 complete; multiplayer features and shore
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ all 209 tests pass (incl. 17 real-UDP client/server integration tests) |
+| `cargo test --workspace` | ✅ all 229 tests pass (incl. 17 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
-| `corrosion --autotest DIR` | ✅ Full run passes at 1600×900 Medium (40.0 FPS avg, 30.3 p5) and 1920×1080 Low (55.4 avg, 25.9 p5). Low p5 misses the 30 FPS target; A/B results vary with system load. |
+| `corrosion --autotest DIR` | ✅ Full run passes at 1600×900 Medium (40.0 FPS avg, 30.3 p5) and 1920×1080 Low (55.4 avg, 25.9 p5). Low p5 misses 30 FPS; recent A/B runs were under heavy system load and are inconclusive. |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
 
 ## Environment used
@@ -415,8 +415,8 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 - No underwater caustics yet; reflections show the sky only (not terrain).
 - The latest 1080p Low release autotest averages 55.4 FPS but has a 25.9 FPS 5th percentile,
   below the original 30 FPS target. A full all-effects-off run measured 55.6/37.5; `NO_SKY`-only
-  measured 26.0/19.9 while load averaged 5.57 and CPU package temperature was 79 °C. These runs are
-  too variable for attribution; repeat individual A/Bs on an idle system before changing defaults.
+  measured 26.0/19.9 at load average 5.57 and 79 °C, while a later sample reached load 8.9–10.0
+  and 100 °C. Attribute nothing from these variable runs; repeat individual A/Bs on an idle system.
 - Server logs printed before the log plugin starts (world load messages) are not shown.
 - Netcode currently uses unsecure authentication: per-server identity keys restore player data
   but are not proof of identity. No remote admin authentication is available; keep cheats disabled

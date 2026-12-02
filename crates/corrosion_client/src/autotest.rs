@@ -883,9 +883,11 @@ fn drive(
             if once(&mut at, 24, 8.4) {
                 equip_to_hotbar(&mut client, &mut keys, &local, &data, "berry_seed", 4);
             }
-            if once(&mut at, 25, 8.8)
+            if at.timer >= 8.8
+                && at.done & (1 << 25) == 0
                 && let Some(planter) = structures.deployables.values().find(|d| d.kind == DeployableKind::PlanterBox)
             {
+                at.done |= 1 << 25;
                 send(&mut client, &ClientMessage::UseDeployable { id: planter.id });
             }
             if at.timer > 10.5 {
