@@ -17,12 +17,14 @@ this file only records what changed and when.
   not comparable enough to attribute the spikes; a later sample reached load average 8.9–10.0 and
   100 °C package temperature. Stop further GUI runs until the machine is idle. `CORROSION_AUTOTEST_NO_SCREENSHOTS=1`
   skips all image readbacks, including the remote-player capture, while preserving gameplay checks.
+  Weakpoint marker scans now skip unchanged frames, rescan at 8 Hz while idle, and refresh immediately
+  when the server marker/removal state changes or the player moves 4 m.
 
 - **Harvest weakpoints.** Trees and mineable rocks have eight stable, rotating target locations; a
   server-confirmed hit within 0.28 m doubles tool damage. The current index is saved in `NodeStates`,
   included in the world snapshot and broadcast after every hit (protocol v9). Markers appear only
   after a hit: red Xs on tree trunks, white glints on rocks. Verified by a real-UDP test (weak vs
-  normal damage and late-join synchronization), 229 workspace tests and clean Clippy. The focused
+  normal damage and late-join synchronization), 210 workspace tests and clean Clippy. The focused
   visual autotest confirms hidden-before/visible-after behavior; inspected
   `target/weakpoint-glint-final/02_weakpoint_tree.png` and
   `target/weakpoint-glint-final/04_weakpoint_rock_glint.png`. Ray hits are projected through the
