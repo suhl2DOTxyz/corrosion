@@ -20,8 +20,8 @@ headless dedicated server.
   grassland, temperate forest, autumn woodland, dense woodland, swamp, desert, rocky
   mountains, tundra, snowfields
 - Streamed terrain chunks with 4 LOD levels built on background threads
-- 16 kinds of procedurally modelled trees, plants, rocks and ore deposits, merged
-  per chunk into single draw calls with 3 LODs, and collidable
+- 19 kinds of trees, plants, rocks and ore deposits, with four Blender-authored close-range
+  variants per kind; low-detail LODs remain procedural and chunk meshes stay merged
 - Server-authoritative gathering (trees, stone, metal and sulfur ore, hemp, berries)
   with tool tiers, durability and respawning resource nodes
 - Farming foundation: craft a planter and berry, mushroom or hemp seeds; rain waters growth, and
@@ -30,6 +30,11 @@ headless dedicated server.
   small white glints on rocks. Hitting the active marker with a gathering tool deals 2× damage
 - Data-driven items (67) and recipes ([`assets/data`](assets/data)); inventory with
   stacking, splitting, drag & drop, equipment slots, hotbar; crafting queue with cancel/refund
+- Blender-authored low-poly models for all 67 built-in items, every building tier and all
+  deployables, plus 76 natural-object variants; editable `.blend` sources and reproducible
+  exporters live in `tools/models/`
+- Blender-authored wildlife, NPC and survivor meshes use the existing animated body/limb
+  structure; deer, rabbit, wolf, bear, trader, scavenger and player parts have editable sources
 - Survival: health, food, water, stamina, body temperature (clothing insulation,
   wetness, day/night), bleeding, starvation, fall damage, death and respawn
 - Combat: melee and ranged weapons (bow, pistol) with server-simulated projectiles,

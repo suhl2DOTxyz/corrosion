@@ -8,6 +8,7 @@
 
 pub mod audio;
 pub mod autotest;
+pub mod actor_models;
 pub mod browser;
 pub mod building_tool;
 pub mod chat;
@@ -20,6 +21,7 @@ pub mod nametags;
 pub mod environment;
 pub mod hud;
 pub mod icons;
+pub mod item_models;
 pub mod interaction;
 pub mod inventory_ui;
 pub mod keys;

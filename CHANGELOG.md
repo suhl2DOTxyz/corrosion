@@ -6,6 +6,33 @@ this file only records what changed and when.
 
 ## 2026-12-02
 
+- **Blender-authored model pass.** Generated all 67 built-in inventory-item meshes, 36 building
+  piece/tier meshes, 13 deployable meshes (the tool cupboard has its own model), 76 natural-object
+  variants, and 17 animated actor parts for wildlife, NPCs and survivors. Added reproducible scripts
+  under `tools/models/`, editable `.blend` catalogs, and tagged OBJ files embedded by the client;
+  Blender preview paths are project-relative and contain no local home directory. Natural-object
+  LOD1/2 remain procedural. First-person, remote-held and dropped items use their
+  item models. Fixed the map loading panel to refresh after asynchronous rendering and made the
+  autotest wait for the real map image before screenshotting. Full gameplay autotest completion is
+  not claimed because the background run ended without a final result line. Verified: 238 workspace
+  tests pass; workspace Clippy with warnings denied is clean.
+
+- **Blender-authored tool cupboard.** Replaced the procedural cabinet with an original low-poly
+  model with separate wooden planks, iron straps and hinges, a lock, raised lettering, and mounted
+  hammer and saw. Editable source: `assets/models/tool_cupboard.blend`; reproducible authoring and
+  OBJ export: `tools/models/tool_cupboard.py`; the game embeds `assets/models/tool_cupboard.obj` and
+  maps its material tags to existing texture surfaces. Parser tests check geometry, bounds, surface
+  assignments and malformed indices/materials. Verified: `cargo test --workspace` (214 passed),
+  workspace Clippy with warnings denied, and a background game build/run screenshot at
+  `target/tool-cupboard-blender-autotest/08_base_day.png`. The longer autotest ended after its trader
+  screenshot without a final summary, so that run is not counted as a full autotest pass.
+
+- **Object texture tiling reduction.** Nearby textured objects now blend a rotated, broader-scale
+  sample into the existing detail map to soften obvious repetition on bark, wood and stone. The
+  extra texture read is disabled on Low quality, plain surfaces and beyond 55 m. Verified:
+  `cargo test -p corrosion_client --lib` (42 passed), Clippy with warnings denied, and
+  `git diff --check`. Not visually inspected; no game window was launched.
+
 - **Procedural character model pass.** Rebuilt deer, wolves, bears and remote survivors in Rust
   without Blender: rounded low-poly bodies, tapered limbs, clearer faces, hands, muzzles, ears and
   antlers; reused existing fur/cloth textures and shared-mesh rendering. Dropped-item visuals now

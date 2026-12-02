@@ -4,6 +4,9 @@
 //! (`Slot::local_base`), walls span local X (they are rotated 90° for X edges),
 //! and stairs rise along local +Z before their quarter-turn rotation.
 
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
 use bevy::math::Vec3;
 use corrosion_gameplay::building::{PieceKind, STOREY, Tier};
 use corrosion_gameplay::deployables::{CropKind, DeployableKind};
@@ -161,6 +164,11 @@ fn panel_detail(m: &mut MeshBuilder, a: Vec3, b: Vec3, tier: Tier, rng: &mut Pcg
 
 /// Mesh of a building piece in its slot frame.
 pub fn piece_mesh(kind: PieceKind, tier: Tier) -> MeshBuilder {
+    let key = format!("piece_{}_{}", piece_key(kind), tier_key(tier));
+    blender_model(&key).cloned().unwrap_or_else(|| procedural_piece_mesh(kind, tier))
+}
+
+fn procedural_piece_mesh(kind: PieceKind, tier: Tier) -> MeshBuilder {
     let mut m = MeshBuilder { surface: tier_surface(tier), ..Default::default() };
     let mut rng = Pcg32::new(0xB111D ^ ((kind as u64) << 8) ^ tier as u64);
     let h = 1.5;
@@ -256,6 +264,16 @@ pub fn piece_mesh(kind: PieceKind, tier: Tier) -> MeshBuilder {
 
 /// Mesh of a deployable (base at the origin, facing -Z). `lit` adds glowing parts.
 pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
+    if kind != DeployableKind::ToolCupboard {
+        let key = format!("deployable_{}", kind.item_id());
+        if let Some(model) = blender_model(&key) {
+            return model.clone();
+        }
+    }
+    procedural_deployable_mesh(kind)
+}
+
+fn procedural_deployable_mesh(kind: DeployableKind) -> MeshBuilder {
     let mut m = MeshBuilder { surface: Surface::Wood, ..Default::default() };
     let mut rng = Pcg32::new(0xDE910 ^ kind as u64);
     match kind {
@@ -343,22 +361,7 @@ pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
             cuboid(&mut m, Vec3::new(-0.76, 0.36, -0.46), Vec3::new(0.76, 0.405, 0.46), [0.19, 0.13, 0.075]);
         }
         DeployableKind::ToolCupboard => {
-            // A tall plank cabinet with tools hanging on both faces.
-            panel(&mut m, Vec3::new(-0.45, 0.0, -0.3), Vec3::new(0.45, 1.8, 0.3), Tier::Wood, &mut rng, true);
-            cuboid(&mut m, Vec3::new(-0.48, 1.78, -0.33), Vec3::new(0.48, 1.9, 0.33), shade(WOOD, 0.7));
-            m.surface = Surface::Metal;
-            for z in [-0.32f32, 0.32] {
-                let s = z.signum();
-                // Hammer: handle and head.
-                cuboid(&mut m, Vec3::new(-0.27, 0.75, z - 0.01 * s), Vec3::new(-0.23, 1.25, z + 0.02 * s), shade(WOOD, 0.55));
-                cuboid(&mut m, Vec3::new(-0.36, 1.2, z - 0.01 * s), Vec3::new(-0.14, 1.3, z + 0.04 * s), METAL);
-                // Saw blade.
-                cuboid(&mut m, Vec3::new(0.05, 0.8, z - 0.01 * s), Vec3::new(0.32, 1.1, z + 0.015 * s), shade(METAL, 1.25));
-                // Iron hinges.
-                for y in [0.3, 1.5] {
-                    cuboid(&mut m, Vec3::new(0.38, y, z - 0.01 * s), Vec3::new(0.46, y + 0.08, z + 0.02 * s), [0.25, 0.25, 0.26]);
-                }
-            }
+            return tool_cupboard_mesh();
         }
         DeployableKind::ResearchTable => {
             // A metal-topped desk with a lamp and scattered parts.
@@ -396,6 +399,78 @@ pub fn deployable_mesh(kind: DeployableKind) -> MeshBuilder {
         }
     }
     m
+}
+
+const TOOL_CUPBOARD_OBJ: &str = include_str!("../../../assets/models/tool_cupboard.obj");
+
+fn tool_cupboard_mesh() -> MeshBuilder {
+    parse_tool_cupboard_obj(TOOL_CUPBOARD_OBJ).unwrap_or_else(|err| panic!("invalid Blender tool cupboard OBJ: {err}"))
+}
+
+fn parse_tool_cupboard_obj(source: &str) -> Result<MeshBuilder, String> {
+    let mut positions = Vec::new();
+    let mut mesh = MeshBuilder::default();
+    let mut color = [0.38, 0.25, 0.15];
+
+    for (line_index, line) in source.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with("o ") {
+            continue;
+        }
+        let mut fields = line.split_whitespace();
+        match fields.next() {
+            Some("v") => {
+                let values: Result<Vec<f32>, _> = fields.map(str::parse).collect();
+                let values = values.map_err(|_| format!("line {} has an invalid vertex", line_index + 1))?;
+                if values.len() != 3 || values.iter().any(|v| !v.is_finite()) {
+                    return Err(format!("line {} must have three finite vertex coordinates", line_index + 1));
+                }
+                positions.push(Vec3::new(values[0], values[1], values[2]));
+            }
+            Some("usemtl") => {
+                let name = fields.next().ok_or_else(|| format!("line {} has no material name", line_index + 1))?;
+                let (surface, material_color) = cupboard_material(name).ok_or_else(|| format!("line {} uses unknown material {name}", line_index + 1))?;
+                mesh.surface = surface;
+                color = material_color;
+            }
+            Some("f") => {
+                let face: Result<Vec<usize>, ()> = fields
+                    .map(|field| {
+                        let index = field.split('/').next().unwrap_or_default().parse::<usize>().map_err(|_| ())?;
+                        index.checked_sub(1).ok_or(())
+                    })
+                    .collect();
+                let face = face.map_err(|_| format!("line {} has an invalid face index", line_index + 1))?;
+                if face.len() < 3 || face.iter().any(|index| *index >= positions.len()) {
+                    return Err(format!("line {} references an invalid face", line_index + 1));
+                }
+                for i in 1..face.len() - 1 {
+                    mesh.tri(positions[face[0]], positions[face[i]], positions[face[i + 1]], color);
+                }
+            }
+            Some("mtllib" | "vt" | "vn" | "s" | "g") | None => {}
+            Some(_) => {}
+        }
+    }
+
+    if mesh.indices.is_empty() {
+        return Err("the file contains no triangles".into());
+    }
+    Ok(mesh)
+}
+
+fn cupboard_material(name: &str) -> Option<(Surface, [f32; 3])> {
+    Some(match name {
+        "wood" => (Surface::Wood, [0.38, 0.25, 0.15]),
+        "wood_light" => (Surface::Wood, [0.57, 0.38, 0.22]),
+        "wood_dark" => (Surface::Wood, [0.20, 0.12, 0.07]),
+        "iron" => (Surface::Metal, [0.25, 0.27, 0.28]),
+        "rust" => (Surface::Metal, [0.45, 0.18, 0.08]),
+        "brass" => (Surface::Metal, [0.58, 0.39, 0.13]),
+        "leather" => (Surface::Hide, [0.27, 0.16, 0.09]),
+        "plain" => (Surface::Plain, [0.045, 0.035, 0.028]),
+        _ => return None,
+    })
 }
 
 /// Low-poly crop meshes for each replicated species and growth stage.
@@ -471,9 +546,188 @@ pub fn crop_mesh(kind: CropKind, stage: u8) -> MeshBuilder {
     m
 }
 
+const STRUCTURE_MODELS: &str = include_str!("../../../assets/models/structures.obj");
+static STRUCTURE_CATALOG: OnceLock<HashMap<String, MeshBuilder>> = OnceLock::new();
+
+fn blender_model(name: &str) -> Option<&'static MeshBuilder> {
+    STRUCTURE_CATALOG
+        .get_or_init(|| parse_structure_catalog(STRUCTURE_MODELS).unwrap_or_else(|error| panic!("invalid Blender structure catalog: {error}")))
+        .get(name)
+}
+
+fn piece_key(kind: PieceKind) -> &'static str {
+    match kind {
+        PieceKind::Foundation => "foundation",
+        PieceKind::Floor => "floor",
+        PieceKind::Wall => "wall",
+        PieceKind::Doorway => "doorway",
+        PieceKind::Window => "window",
+        PieceKind::Roof => "roof",
+        PieceKind::Stairs => "stairs",
+        PieceKind::Pillar => "pillar",
+        PieceKind::HalfWall => "half_wall",
+    }
+}
+
+fn tier_key(tier: Tier) -> &'static str {
+    match tier {
+        Tier::Twig => "twig",
+        Tier::Wood => "wood",
+        Tier::Stone => "stone",
+        Tier::Metal => "metal",
+    }
+}
+
+fn parse_structure_catalog(source: &str) -> Result<HashMap<String, MeshBuilder>, String> {
+    let mut positions = Vec::new();
+    let mut models = HashMap::new();
+    let mut current: Option<String> = None;
+    let mut mesh = MeshBuilder::default();
+    let mut color = [0.5, 0.4, 0.3];
+
+    for (line_index, line) in source.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut fields = line.split_whitespace();
+        match fields.next() {
+            Some("o") => {
+                finish_structure_model(&mut models, current.take(), std::mem::take(&mut mesh), line_index)?;
+                current = Some(fields.next().ok_or_else(|| format!("line {} has no object name", line_index + 1))?.to_owned());
+                mesh = MeshBuilder::default();
+            }
+            Some("v") => {
+                let values: Result<Vec<f32>, _> = fields.map(str::parse).collect();
+                let values = values.map_err(|_| format!("line {} has an invalid vertex", line_index + 1))?;
+                if values.len() != 3 || values.iter().any(|value| !value.is_finite()) {
+                    return Err(format!("line {} must have three finite vertex coordinates", line_index + 1));
+                }
+                positions.push(Vec3::new(values[0], values[1], values[2]));
+            }
+            Some("usemtl") => {
+                let name = fields.next().ok_or_else(|| format!("line {} has no material name", line_index + 1))?;
+                let (surface, tint) = blender_material(name).ok_or_else(|| format!("line {} uses unknown material {name}", line_index + 1))?;
+                mesh.surface = surface;
+                color = tint;
+            }
+            Some("f") => {
+                if current.is_none() {
+                    return Err(format!("line {} has a face outside a model", line_index + 1));
+                }
+                let face: Result<Vec<usize>, ()> = fields
+                    .map(|field| {
+                        field
+                            .split('/')
+                            .next()
+                            .unwrap_or_default()
+                            .parse::<usize>()
+                            .map_err(|_| ())?
+                            .checked_sub(1)
+                            .ok_or(())
+                    })
+                    .collect();
+                let face = face.map_err(|_| format!("line {} has an invalid face index", line_index + 1))?;
+                if face.len() < 3 || face.iter().any(|index| *index >= positions.len()) {
+                    return Err(format!("line {} references an invalid face", line_index + 1));
+                }
+                for index in 1..face.len() - 1 {
+                    mesh.tri(positions[face[0]], positions[face[index]], positions[face[index + 1]], color);
+                }
+            }
+            Some("vt" | "vn" | "s" | "g" | "mtllib") | None => {}
+            Some(_) => {}
+        }
+    }
+    finish_structure_model(&mut models, current, mesh, source.lines().count())?;
+    if models.is_empty() {
+        return Err("the file contains no structure models".into());
+    }
+    Ok(models)
+}
+
+fn finish_structure_model(
+    models: &mut HashMap<String, MeshBuilder>,
+    name: Option<String>,
+    mesh: MeshBuilder,
+    line_index: usize,
+) -> Result<(), String> {
+    let Some(name) = name else { return Ok(()) };
+    if mesh.indices.is_empty() {
+        return Err(format!("model {name} has no triangles near line {}", line_index + 1));
+    }
+    if models.insert(name.clone(), mesh).is_some() {
+        return Err(format!("duplicate model {name}"));
+    }
+    Ok(())
+}
+
+fn blender_material(name: &str) -> Option<(Surface, [f32; 3])> {
+    let tags = [
+        ("wood_light", Surface::Wood),
+        ("wood_dark", Surface::Wood),
+        ("foliage", Surface::Foliage),
+        ("metal", Surface::Metal),
+        ("brass", Surface::Metal),
+        ("rust", Surface::Metal),
+        ("stone", Surface::Stone),
+        ("cloth", Surface::Cloth),
+        ("leather", Surface::Hide),
+        ("hide", Surface::Hide),
+        ("bone", Surface::Hide),
+        ("paper", Surface::Plain),
+        ("plain", Surface::Plain),
+        ("wood", Surface::Wood),
+    ];
+    for (tag, surface) in tags {
+        let Some(hex) = name.strip_prefix(tag).and_then(|tail| tail.strip_prefix('_')) else { continue };
+        if hex.len() != 6 {
+            return None;
+        }
+        let mut color = [0.0; 3];
+        for (index, channel) in color.iter_mut().enumerate() {
+            *channel = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).ok()? as f32 / 255.0;
+        }
+        return Some((surface, color));
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blender_structure_catalog_covers_every_building_tier_and_deployable() {
+        let models = parse_structure_catalog(STRUCTURE_MODELS).expect("Blender structure OBJ parses");
+        assert_eq!(models.len(), 49);
+        for kind in PieceKind::ALL {
+            for tier in Tier::ALL {
+                let key = format!("piece_{}_{}", piece_key(kind), tier_key(tier));
+                let mesh = models.get(&key).unwrap_or_else(|| panic!("missing Blender model {key}"));
+                assert!(mesh.vertex_count() >= 3, "{key} is empty");
+                assert_eq!(mesh.positions.len(), mesh.normals.len(), "{key} normals");
+                assert_eq!(mesh.positions.len(), mesh.colors.len(), "{key} colors");
+                assert_eq!(mesh.positions.len(), mesh.uvs.len(), "{key} UVs");
+                assert_eq!(mesh.positions.len(), mesh.surfaces.len(), "{key} surfaces");
+                assert!(mesh.positions.iter().flatten().all(|value| value.is_finite()), "{key} has a non-finite vertex");
+                assert!(mesh.indices.iter().all(|&index| (index as usize) < mesh.vertex_count()), "{key} has an invalid index");
+            }
+        }
+        for kind in DeployableKind::ALL {
+            if kind == DeployableKind::ToolCupboard {
+                continue;
+            }
+            let key = format!("deployable_{}", kind.item_id());
+            assert!(models.contains_key(&key), "missing Blender model {key}");
+        }
+    }
+
+    #[test]
+    fn structure_catalog_parser_rejects_bad_materials_and_indices() {
+        assert!(parse_structure_catalog("o piece_wall_wood\nv 0 0 0\nusemtl mystery_123456\nf 1 1 1\n").is_err());
+        assert!(parse_structure_catalog("o piece_wall_wood\nv 0 0 0\nusemtl stone_888888\nf 0 1 1\n").is_err());
+    }
 
     #[test]
     fn every_piece_and_tier_has_geometry() {
@@ -495,5 +749,32 @@ mod tests {
         assert!(crop_mesh(CropKind::RedBerry, 3).vertex_count() > crop_mesh(CropKind::RedBerry, 2).vertex_count(), "ripe crops need visible fruit geometry");
         assert_ne!(crop_mesh(CropKind::RedBerry, 1).positions, crop_mesh(CropKind::Mushroom, 1).positions);
         assert_ne!(crop_mesh(CropKind::Hemp, 1).positions, crop_mesh(CropKind::Mushroom, 1).positions);
+    }
+
+    #[test]
+    fn blender_tool_cupboard_obj_keeps_detail_and_surface_assignments() {
+        let mesh = tool_cupboard_mesh();
+        assert!(mesh.vertex_count() > 10_000);
+        assert_eq!(mesh.positions.len(), mesh.normals.len());
+        assert_eq!(mesh.positions.len(), mesh.colors.len());
+        assert_eq!(mesh.positions.len(), mesh.uvs.len());
+        assert_eq!(mesh.positions.len(), mesh.surfaces.len());
+        assert!(mesh.positions.iter().flatten().all(|value| value.is_finite()));
+        assert!(mesh.indices.iter().all(|&index| (index as usize) < mesh.vertex_count()));
+        for surface in [Surface::Wood, Surface::Metal, Surface::Hide, Surface::Plain] {
+            assert!(mesh.surfaces.iter().any(|value| value[0] == surface as u8 as f32), "missing {surface:?} surface");
+        }
+
+        let min = mesh.positions.iter().fold(Vec3::splat(f32::INFINITY), |acc, p| acc.min(Vec3::from_array(*p)));
+        let max = mesh.positions.iter().fold(Vec3::splat(f32::NEG_INFINITY), |acc, p| acc.max(Vec3::from_array(*p)));
+        assert!(min.x < -0.48 && max.x > 0.48, "cupboard width: {min:?}..{max:?}");
+        assert!(min.y >= 0.0 && max.y > 1.8 && max.y < 2.0, "cupboard height: {min:?}..{max:?}");
+        assert!(min.z < -0.3 && max.z > 0.3, "cupboard depth: {min:?}..{max:?}");
+    }
+
+    #[test]
+    fn blender_obj_parser_rejects_unknown_materials_and_zero_indices() {
+        assert!(parse_tool_cupboard_obj("v 0 0 0\nusemtl mystery\nf 1 1 1\n").is_err());
+        assert!(parse_tool_cupboard_obj("v 0 0 0\nusemtl wood\nf 0 1 1\n").is_err());
     }
 }

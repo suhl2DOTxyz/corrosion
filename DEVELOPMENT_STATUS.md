@@ -1,15 +1,15 @@
 # CORROSION — Development Status
 
-_Last updated: 2026-12-02 (Phases 1–8 complete; multiplayer features, shoreline polish and procedural wildlife models)_
+_Last updated: 2026-12-02 (Phases 1–8 complete; Blender-authored inventory, building and world models)_
 
 ## Build status
 
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ all 229 tests pass (incl. 17 real-UDP client/server integration tests) |
+| `cargo test --workspace` | ✅ all 238 tests pass (incl. 17 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
-| `corrosion --autotest DIR` | ✅ Full run passes at 1600×900 Medium (40.0 FPS avg, 30.3 p5) and 1920×1080 Low. Capture-heavy Low run: 55.4 avg / 25.9 p5; screenshot-free Low run: 53.5 avg / 31.3 p5, meeting the 30 FPS gameplay target. |
+| `corrosion --autotest DIR` | ✅ Last completed full run passed at 1600×900 Medium (40.0 FPS avg, 30.3 p5) and 1920×1080 Low. The latest Blender-model run produced 28 screenshots, including the map and wildlife, but ended before its final result line; completion is unconfirmed. |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
 
 ## Environment used
@@ -40,9 +40,11 @@ first-person controller (walk/sprint/crouch/jump/swim/slopes/steps), camera smoo
 lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 
 ### Phase 2 — Playable world ✅
-- Deterministic objects per chunk (`corrosion_world::objects`): 8 tree kinds, bushes,
-  berry bushes, hemp, boulders, stone/metal/sulfur nodes; biome flora tables.
-- Procedural low-poly model library (4 variants × 3 LODs), per-chunk merged meshes.
+- Deterministic objects per chunk (`corrosion_world::objects`): 19 kinds including trees,
+  bushes, berry bushes, hemp, desert plants, mushrooms, boulders and ore nodes; biome flora tables.
+- Blender-authored close-range LOD0 models: four variants for all 19 kinds (76 models). LOD1/2
+  remain procedural and chunk meshes remain merged. Editable source `assets/models/world_objects_catalog.blend`,
+  authoring script `tools/models/world_objects.py`; all models stay below 3,000 vertices.
 - Collision with objects; ray casts identify hit objects.
 - Server-authoritative gathering, node health and depletion, timed respawn (`assets/data/nodes.ron`).
 - Tree and rock weakpoints: eight stable surface locations rotate after each hit; a confirmed hit
@@ -63,6 +65,10 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   progress), inventory screen (equipment, grid, hotbar, item details, drag & drop,
   right-click use/equip, shift quick-move, ctrl split, drag-out drop), crafting panel.
 - Procedural item icons (`corrosion_client::icons`), Barlow font (OFL) embedded.
+- Blender-authored low-poly models for all 67 built-in item IDs. One embedded tagged OBJ catalog is
+  shared by first-person, remote-held and dropped-item views; the model meshes use the same
+  texture-surface shader as the rest of the world. Source: `tools/models/item_catalog.py` and
+  `assets/models/item_catalog.blend`.
 - Interaction: swing (LMB) with tool cooldowns, E interact (pick up items/plants, drink water),
   G drop, hotbar keys/wheel. Death screen + respawn with starter kit; items dropped on death.
 - Settings menu (display, graphics, audio, mouse, key rebinding) — all options work.
@@ -95,7 +101,9 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   container sessions with range checks, burning/smelting ticks, crafting stations, campfire
   warmth, sleeping-bag respawn. Saves v7 (buildings, deployables, unexpired dropped items, crop
   states and node weakpoint positions); older v1–v6 saves migrate with missing fields defaulted.
-- Client: piece/deployable meshes per tier (sticks, planks, bricks, rusty sheets), live ghost
+- Client: Blender-authored meshes for all 9 building piece types at all 4 tiers and 13 deployables
+  (the tool cupboard has its own detailed Blender model); source `tools/models/structures.py`,
+  editable catalog `assets/models/structures_catalog.blend`. Live ghost
   preview (green/red) using the shared validation, R rotate, RMB piece menu, hammer menu,
   container screen (drag & drop + shift-click between container and inventory, light fires),
   door animation, fire flames + point lights, respawn-at-bag buttons, chat input (Enter, `/`).
@@ -107,10 +115,10 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   damage by tier (melee barely scratches stone/metal), projectile ballistics, weapon spread.
 - `corrosion_gameplay::ai`: deer, rabbit (passive), wolf (hostile), bear (defensive); idle/roam/
   flee/chase/attack/return state machine; crouching halves detection; per-biome spawn weights.
-- Client character models are generated in Rust and shared: deer, wolves and bears use faceted
-  fur-textured body masses, tapered limbs and distinct facial features; remote survivors use rounded
-  cloth-textured torsos, tapered limbs, faces and hands. Dropped items also use a rounded pack mesh.
-  Mesh validity, indices and material-surface assignments are covered by client unit tests.
+- Client actors use Blender-authored, surface-tagged meshes while preserving the existing animated
+  body/limb transforms: deer, rabbit, wolf, bear, trader, scavenger, and five survivor parts.
+  Editable source `assets/models/actor_catalog.blend`, generator `tools/models/actors.py`; dropped
+  loot keeps its separate pack mesh. Actor catalog structure, indices, tags and bounds have unit tests.
 - Server: one combat system for melee + ranged + projectiles (sub-stepped, server simulated),
   reload, ammo, durability; hits resolve against terrain, objects, structures, players, animals and
   corpses; kill attribution; death drops a lootable bag; wildlife population manager (spawns out of
@@ -175,7 +183,9 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   box-projected UVs (metres, model space) and a `Surface` id per triangle (bark, wood, stone,
   metal, foliage, cloth, hide). `surface.wesl` multiplies vertex colours by mean-normalised
   photographic detail maps and applies normal maps with a derivative-based tangent frame (no
-  tangent attribute). Wood grain follows each plank's long axis. Fur is a procedural texture.
+  tangent attribute). Wood grain follows each plank's long axis. A rotated, broader-scale albedo
+  sample now softens texture repetition on nearby textured objects (off on Low quality and beyond
+  55 m). Fur is a procedural texture.
 - `tools/textures/build_textures.py` regenerates every texture from the ambientCG downloads
   (grading, normalisation, procedural fur). Textures are embedded in the binary (~3.4 MB).
 - Cost measured in the autotest: ~50–51 FPS avg vs ~52–56 before (busy machine, debug build).
@@ -306,7 +316,8 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   bandages, checks the trader cannot be hurt and that distant customers are refused.
 - Island map (M, rebindable): rendered once per world on a background thread (shaded biomes,
   water depth, roads, red hostile ruins, green trading posts) with a live player marker.
-  Test checks sea/land colours and that every ruin is marked; autotest opens it.
+  Test checks sea/land colours and that every ruin is marked; if opened while rendering is still
+  underway, the loading panel is replaced automatically once the map image is ready.
 - Autotest walks up to a trader and opens the trade screen. It now picks a level base site
   clear of ruins and roads (the biome changes had moved it onto a slope, making the base
   step flaky) and heals after the scavenger ruin. Client logs server notices.
@@ -373,6 +384,12 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
 - No protocol change: the existing `Authorised` message and the deployable's `attached_to`
   drive the client prompt. Integration test covers placement, the one-per-building rule,
   refusal before authorising, building after it and deauthorising; autotest places one.
+- The cupboard now uses an original Blender-authored low-poly model: editable source
+  `assets/models/tool_cupboard.blend`, rebuild script `tools/models/tool_cupboard.py`, and
+  embedded `assets/models/tool_cupboard.obj` (3,916 triangles). Material tags map to the
+  existing wood, metal, hide and plain texture surfaces; parser tests validate face indices,
+  dimensions and surface assignments. The background game screenshot
+  `target/tool-cupboard-blender-autotest/08_base_day.png` confirms it in the shelter.
 
 ### Epic Online Services join codes ✅ (verified live)
 - `crates/corrosion_eos`: SDK loaded at runtime (libloading; nothing proprietary linked),
@@ -437,7 +454,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 ```sh
 cd ~/Documents/corrosion
 cargo build                                  # debug build (deps optimised)
-cargo test --workspace                       # 210 tests incl. UDP integration tests
+cargo test --workspace                       # 238 tests incl. UDP integration tests
 cargo clippy --workspace --all-targets
 cargo run                                    # play
 ./target/debug/corrosion --autotest /tmp/at  # end-to-end checks + screenshots, exit code = result

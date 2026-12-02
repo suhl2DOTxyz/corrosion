@@ -9,6 +9,7 @@ use corrosion_items::ItemId;
 use corrosion_network::{EntityKind, EntityState, NetId, ServerMessage, anim};
 use corrosion_shared::rng::Pcg32;
 
+use crate::actor_models;
 use crate::models::{MeshBuilder, Surface};
 use crate::net::{Data, NetMessage, Session};
 use crate::objects::{ObjectMaterial, to_mesh};
@@ -88,6 +89,7 @@ struct AnimalLeg {
 struct AnimalMeshes {
     body: HashMap<Species, Handle<Mesh>>,
     leg: HashMap<Species, Handle<Mesh>>,
+    hips: HashMap<Species, [Vec3; 4]>,
 }
 
 /// Body (without legs) and one leg mesh for a species, plus hip positions.
@@ -209,19 +211,27 @@ fn animal_parts(species: Species) -> (MeshBuilder, MeshBuilder, [Vec3; 4]) {
     }
 }
 
-fn hips(species: Species) -> [Vec3; 4] {
-    animal_parts(species).2
-}
-
 fn build_animal_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     let mut body = HashMap::new();
     let mut leg = HashMap::new();
+    let mut hips = HashMap::new();
     for s in Species::ALL {
-        let (b, l, _) = animal_parts(s);
-        body.insert(s, meshes.add(to_mesh(b)));
-        leg.insert(s, meshes.add(to_mesh(l)));
+        let (fallback_body, fallback_limb, anchors) = animal_parts(s);
+        let key = match s {
+            Species::Deer => "deer",
+            Species::Rabbit => "rabbit",
+            Species::Wolf => "wolf",
+            Species::Bear => "bear",
+            Species::Trader => "trader",
+            Species::Scavenger => "scavenger",
+        };
+        let body_model = actor_models::get(&format!("animal_{key}_body")).cloned().unwrap_or(fallback_body);
+        let limb_model = actor_models::get(&format!("animal_{key}_limb")).cloned().unwrap_or(fallback_limb);
+        body.insert(s, meshes.add(to_mesh(body_model)));
+        leg.insert(s, meshes.add(to_mesh(limb_model)));
+        hips.insert(s, anchors);
     }
-    commands.insert_resource(AnimalMeshes { body, leg });
+    commands.insert_resource(AnimalMeshes { body, leg, hips });
 }
 
 #[derive(Resource)]
@@ -290,6 +300,11 @@ mod procedural_model_tests {
 
 fn build_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     let (torso, head, leg, arm, bag) = human_parts();
+    let torso = actor_models::get("human_torso").cloned().unwrap_or(torso);
+    let head = actor_models::get("human_head").cloned().unwrap_or(head);
+    let leg = actor_models::get("human_leg").cloned().unwrap_or(leg);
+    let arm = actor_models::get("human_arm").cloned().unwrap_or(arm);
+    let bag = actor_models::get("human_bag").cloned().unwrap_or(bag);
     commands.insert_resource(HumanMeshes {
         torso: meshes.add(to_mesh(torso)),
         head: meshes.add(to_mesh(head)),
@@ -351,7 +366,8 @@ fn handle_messages(
     animal_meshes: Option<Res<AnimalMeshes>>,
     material: Option<Res<ObjectMaterial>>,
     data: Res<Data>,
-    mut std_materials: ResMut<Assets<StandardMaterial>>,
+    mut item_meshes: ResMut<Assets<Mesh>>,
+    mut held_meshes: ResMut<crate::viewmodel::HeldMeshes>,
     mut remotes: Query<&mut RemoteEntity>,
 ) {
     let (Some(meshes), Some(material), Some(animal_meshes)) = (meshes, material, animal_meshes) else { return };
@@ -401,7 +417,7 @@ fn handle_messages(
                             ))
                             .with_children(|p| {
                                 p.spawn((Mesh3d(animal_meshes.body[species].clone()), mat.clone()));
-                                for (i, hip) in hips(*species).iter().enumerate() {
+                                for (i, hip) in animal_meshes.hips[species].iter().enumerate() {
                                     p.spawn((
                                         Mesh3d(animal_meshes.leg[species].clone()),
                                         mat.clone(),
@@ -413,14 +429,17 @@ fn handle_messages(
                             .id()
                     }
                     EntityKind::DroppedItem { item, count } => {
-                        let (r, g, b) = data.0.items.try_get(*item).map_or((0.6, 0.5, 0.3), |d| d.icon.primary);
-                        let mat = std_materials.add(StandardMaterial { base_color: Color::srgb(r, g, b), perceptual_roughness: 0.8, ..default() });
+                        let mesh = if data.0.items.try_get(*item).is_some() {
+                            held_meshes.get(*item, &data, &mut item_meshes)
+                        } else {
+                            meshes.bag.clone()
+                        };
                         commands
                             .spawn((
                                 remote,
                                 DroppedItemView { item: *item, count: *count },
-                                Mesh3d(meshes.bag.clone()),
-                                MeshMaterial3d(mat),
+                                Mesh3d(mesh),
+                                MeshMaterial3d(material.0.clone()),
                                 Transform::default(),
                                 Visibility::Hidden,
                                 DespawnOnExit(AppState::InGame),
@@ -570,6 +589,7 @@ fn dropped_item_pose(position: Vec3, id: NetId, elapsed: f32) -> Transform {
     let phase = (id.0 % 997) as f32 * std::f32::consts::TAU / 997.0;
     Transform::from_translation(position + Vec3::Y * ((elapsed * 2.4 + phase).sin() * 0.04))
         .with_rotation(Quat::from_rotation_y(elapsed * 0.8 + phase))
+        .with_scale(Vec3::splat(0.55))
 }
 
 /// The item a remote player is holding, attached to their right hand.
@@ -609,7 +629,7 @@ fn remote_held_items(
             commands.entity(arm).with_child((
                 Mesh3d(mesh),
                 MeshMaterial3d(material.0.clone()),
-                Transform::from_xyz(0.0, -0.6, -0.03).with_rotation(Quat::from_rotation_x(-1.3)),
+                Transform::from_xyz(0.0, -0.6, -0.03).with_rotation(Quat::from_rotation_x(-1.3)).with_scale(Vec3::splat(0.55)),
                 HeldItemView(id),
             ));
         }

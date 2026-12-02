@@ -14,6 +14,7 @@ use corrosion_shared::rng::Pcg32;
 
 use crate::game_state::LocalState;
 use crate::interaction::SwingState;
+use crate::item_models;
 use crate::keys::{Action, Keybinds};
 use crate::models::{MeshBuilder, Surface};
 use crate::net::{Data, NetMessage, Session, send};
@@ -86,7 +87,10 @@ impl HeldMeshes {
             .or_insert_with(|| {
                 let def = data.0.items.get(id);
                 let (p, s) = (def.icon.primary, def.icon.secondary);
-                meshes.add(to_mesh(held_mesh(&def.icon.shape, [p.0, p.1, p.2], [s.0, s.1, s.2])))
+                let model = item_models::get(&def.id)
+                    .cloned()
+                    .unwrap_or_else(|| held_mesh(&def.icon.shape, [p.0, p.1, p.2], [s.0, s.1, s.2]));
+                meshes.add(to_mesh(model))
             })
             .clone()
     }
@@ -219,9 +223,10 @@ fn update_view_model(
     let speed = player.single().map_or(0.0, |m| m.state.horizontal_speed());
     let bob = (t * 9.0).sin() * 0.012 * (speed / 6.0).min(1.0);
     let s = if swing.anim < 1.0 { (swing.anim * std::f32::consts::PI).sin() } else { 0.0 };
-    tf.translation = Vec3::new(0.3 + bob * 0.5, -0.3 + bob - s * 0.08, -0.55 - s * 0.12);
+    let catalog_item = item.is_some_and(|id| item_models::get(&data.0.items.get(id).id).is_some());
+    tf.translation = Vec3::new(0.3 + bob * 0.5, -0.18 + bob - s * 0.08, -0.68 - s * 0.12);
     tf.rotation = Quat::from_rotation_x(-s * 1.4) * Quat::from_rotation_z(0.1 + s * 0.3);
-    tf.scale = Vec3::splat(0.7);
+    tf.scale = Vec3::splat(if catalog_item { 0.46 } else { 0.7 });
     // Torches light the way.
     let torch = item.is_some_and(|i| data.0.items.get(i).id == "torch") && *menu.get() != InGameMenu::Dead;
     if let Ok((mut l, mut vis)) = light.single_mut() {

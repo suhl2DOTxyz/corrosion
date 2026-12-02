@@ -373,6 +373,9 @@ struct Autotest {
     farm_respawn_pending: bool,
     farm_heal_at: f32,
     farm_harvest_finish_at: Option<f32>,
+    map_ready_at: Option<f32>,
+    map_capture_at: Option<f32>,
+    map_closed_at: Option<f32>,
 }
 
 impl Autotest {
@@ -537,12 +540,13 @@ fn drive(
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     world: Option<Res<GameWorld>>,
     streamer: Option<Res<TerrainStreamer>>,
-    (diagnostics, weather, mut partner, mut next_menu, weakpoints): (
+    (diagnostics, weather, mut partner, mut next_menu, weakpoints, map_image): (
         Res<DiagnosticsStore>,
         Res<crate::weather::WeatherState>,
         ResMut<crate::trade_ui::TradePartner>,
         ResMut<NextState<InGameMenu>>,
         Res<crate::world::NodeWeakpoints>,
+        Res<crate::map_ui::MapImage>,
     ),
     local: Res<LocalState>,
     data: Res<Data>,
@@ -1251,42 +1255,63 @@ fn drive(
             }
             // The island map.
             if once(&mut at, 15, 49.6) {
+                at.map_ready_at = None;
+                at.map_capture_at = None;
+                at.map_closed_at = None;
                 next_menu.set(InGameMenu::Map);
             }
             if once(&mut at, 16, 51.0) {
                 at.check(*menu.get() == InGameMenu::Map, "map opens");
-                shot(&mut at, "map");
             }
-            if once(&mut at, 17, 51.7) {
+            if at.timer >= 51.0 && at.done & (1 << 24) == 0 {
+                if map_image.image.is_some() {
+                    let now = at.timer;
+                    let ready_at = *at.map_ready_at.get_or_insert(now);
+                    if now >= ready_at + 0.35 {
+                        at.done |= 1 << 24;
+                        at.check(true, "island map image finishes rendering");
+                        shot(&mut at, "map");
+                        at.map_capture_at = Some(at.timer);
+                    }
+                } else if at.timer >= 66.0 {
+                    at.done |= 1 << 24;
+                    at.check(false, "island map image finishes rendering");
+                    at.map_capture_at = Some(at.timer);
+                }
+            }
+            if at.map_capture_at.is_some_and(|captured| at.timer >= captured + 0.7) {
+                at.map_closed_at = Some(at.timer);
+                at.map_capture_at = None;
                 next_menu.set(InGameMenu::None);
             }
+            let after_map = at.map_closed_at.unwrap_or(f32::INFINITY);
             // Throw an explosive charge onto open ground ahead and watch it go off.
-            if once(&mut at, 18, 52.0) {
+            if once(&mut at, 18, after_map + 0.3) {
                 send(&mut client, &ClientMessage::Chat("/give explosive_charge 1".into()));
             }
-            if once(&mut at, 19, 52.5) {
+            if once(&mut at, 19, after_map + 0.8) {
                 equip_to_hotbar(&mut client, &mut keys, &local, &data, "explosive_charge", 5);
             }
-            if once(&mut at, 23, 52.6) {
+            if once(&mut at, 23, after_map + 0.9) {
                 // Turn away from the trader so the blast is in view.
                 look.yaw += std::f32::consts::PI;
             }
-            if once(&mut at, 20, 53.2) {
+            if once(&mut at, 20, after_map + 1.5) {
                 look.pitch = -0.25;
                 let dir = Quat::from_euler(EulerRot::YXZ, look.yaw, look.pitch, 0.0) * Vec3::NEG_Z;
                 let eye = motor.state.position + Vec3::Y * 1.62;
                 send(&mut client, &ClientMessage::Primary { origin: eye, dir });
             }
-            if once(&mut at, 21, 58.3) {
+            if once(&mut at, 21, after_map + 6.6) {
                 shot(&mut at, "explosion");
             }
-            if once(&mut at, 22, 59.0) {
+            if once(&mut at, 22, after_map + 7.3) {
                 let exploded = at.sounds.contains_key("Explosion");
                 at.check(exploded, "thrown charge explodes");
                 send(&mut client, &ClientMessage::Chat("/heal".into()));
             }
             // (59.4 - 61.6: `other_player_check` shows a fake second player.)
-            if at.timer > 62.0 {
+            if at.timer > after_map + 10.3 {
                 next_step(&mut at);
             }
         }

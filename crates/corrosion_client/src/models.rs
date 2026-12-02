@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
+use std::sync::OnceLock;
 
 use bevy::math::{Mat3, Vec3};
 use corrosion_shared::rng::Pcg32;
@@ -293,6 +294,11 @@ const ROCK: [f32; 3] = [0.44, 0.42, 0.4];
 
 /// Builds the model for `kind` at a variant and LOD (0 = full detail).
 pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
+    if lod == 0
+        && let Some(model) = blender_world_model(kind, variant)
+    {
+        return model.clone();
+    }
     let mut m = MeshBuilder::default();
     let mut rng = Pcg32::new(0xA11CE ^ ((kind as u64) << 16) ^ ((variant as u64) << 8) ^ lod as u64);
     let hi = lod == 0;
@@ -531,6 +537,154 @@ pub fn build_model(kind: ObjectKind, variant: u8, lod: u8) -> MeshBuilder {
     m
 }
 
+const WORLD_MODELS: &str = include_str!("../../../assets/models/world_objects.obj");
+static WORLD_CATALOG: OnceLock<HashMap<String, MeshBuilder>> = OnceLock::new();
+
+fn blender_world_model(kind: ObjectKind, variant: u8) -> Option<&'static MeshBuilder> {
+    WORLD_CATALOG
+        .get_or_init(|| parse_world_catalog(WORLD_MODELS).unwrap_or_else(|error| panic!("invalid Blender world-object catalog: {error}")))
+        .get(&format!("world_{}_{}", object_kind_key(kind), variant % VARIANTS))
+}
+
+fn object_kind_key(kind: ObjectKind) -> String {
+    let mut name = String::new();
+    for character in format!("{kind:?}").chars() {
+        if character.is_uppercase() {
+            if !name.is_empty() {
+                name.push('_');
+            }
+            name.push(character.to_ascii_lowercase());
+        } else {
+            name.push(character);
+        }
+    }
+    name
+}
+
+fn parse_world_catalog(source: &str) -> Result<HashMap<String, MeshBuilder>, String> {
+    let mut positions = Vec::new();
+    let mut models = HashMap::new();
+    let mut current: Option<String> = None;
+    let mut mesh = MeshBuilder::default();
+    let mut color = [0.4, 0.3, 0.2];
+
+    for (line_index, line) in source.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut fields = line.split_whitespace();
+        match fields.next() {
+            Some("o") => {
+                finish_world_model(&mut models, current.take(), std::mem::take(&mut mesh), line_index)?;
+                let name = fields.next().ok_or_else(|| format!("line {} has no object name", line_index + 1))?;
+                current = Some(name.to_owned());
+                mesh = MeshBuilder::default();
+            }
+            Some("v") => {
+                let values: Result<Vec<f32>, _> = fields.map(str::parse).collect();
+                let values = values.map_err(|_| format!("line {} has an invalid vertex", line_index + 1))?;
+                if values.len() != 3 || values.iter().any(|value| !value.is_finite()) {
+                    return Err(format!("line {} must have three finite vertex coordinates", line_index + 1));
+                }
+                positions.push(Vec3::new(values[0], values[1], values[2]));
+            }
+            Some("usemtl") => {
+                let name = fields.next().ok_or_else(|| format!("line {} has no material name", line_index + 1))?;
+                let (surface, tint) = world_material(name).ok_or_else(|| format!("line {} uses unknown material {name}", line_index + 1))?;
+                mesh.surface = surface;
+                color = tint;
+            }
+            Some("f") => {
+                if current.is_none() {
+                    return Err(format!("line {} has a face outside a model", line_index + 1));
+                }
+                let face: Result<Vec<usize>, ()> = fields
+                    .map(|field| {
+                        field
+                            .split('/')
+                            .next()
+                            .unwrap_or_default()
+                            .parse::<usize>()
+                            .map_err(|_| ())?
+                            .checked_sub(1)
+                            .ok_or(())
+                    })
+                    .collect();
+                let face = face.map_err(|_| format!("line {} has an invalid face index", line_index + 1))?;
+                if face.len() < 3 || face.iter().any(|index| *index >= positions.len()) {
+                    return Err(format!("line {} references an invalid face", line_index + 1));
+                }
+                for index in 1..face.len() - 1 {
+                    mesh.tri(positions[face[0]], positions[face[index]], positions[face[index + 1]], color);
+                }
+            }
+            Some("vt" | "vn" | "s" | "g" | "mtllib") | None => {}
+            Some(_) => {}
+        }
+    }
+    finish_world_model(&mut models, current, mesh, source.lines().count())?;
+    if models.is_empty() {
+        return Err("the file contains no natural-object models".into());
+    }
+    Ok(models)
+}
+
+fn finish_world_model(
+    models: &mut HashMap<String, MeshBuilder>,
+    name: Option<String>,
+    mut mesh: MeshBuilder,
+    line_index: usize,
+) -> Result<(), String> {
+    let Some(name) = name else { return Ok(()) };
+    if mesh.indices.is_empty() {
+        return Err(format!("world model {name} has no triangles near line {}", line_index + 1));
+    }
+    let Some((kind_name, variant)) = name.strip_prefix("world_").and_then(|tail| tail.rsplit_once('_')) else {
+        return Err(format!("unexpected world model name {name}"));
+    };
+    let kind = ObjectKind::ALL
+        .into_iter()
+        .find(|kind| object_kind_key(*kind) == kind_name)
+        .ok_or_else(|| format!("unknown object kind in model name {name}"))?;
+    if variant.parse::<u8>().is_err() {
+        return Err(format!("invalid variant in model name {name}"));
+    }
+    if kind.class() != corrosion_world::objects::ObjectClass::Rock {
+        for (surface, position) in mesh.surfaces.iter_mut().zip(&mesh.positions) {
+            surface[1] = sway_weight(position[1]);
+        }
+    }
+    if models.insert(name.clone(), mesh).is_some() {
+        return Err(format!("duplicate world model {name}"));
+    }
+    Ok(())
+}
+
+fn world_material(name: &str) -> Option<(Surface, [f32; 3])> {
+    let tags = [
+        ("foliage", Surface::Foliage),
+        ("bark", Surface::Bark),
+        ("stone", Surface::Stone),
+        ("metal", Surface::Metal),
+        ("plain", Surface::Plain),
+        ("wood", Surface::Wood),
+        ("hide", Surface::Hide),
+    ];
+    for (tag, surface) in tags {
+        let Some(hex) = name.strip_prefix(tag).and_then(|tail| tail.strip_prefix('_')) else { continue };
+        if hex.len() != 6 {
+            return None;
+        }
+        let mut color = [0.0; 3];
+        for (index, channel) in color.iter_mut().enumerate() {
+            *channel = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).ok()? as f32 / 255.0;
+        }
+        return Some((surface, color));
+    }
+    None
+}
+
 /// Wind sway weight for a vertex `height` metres above the model's base.
 pub fn sway_weight(height: f32) -> f32 {
     height.max(0.0).powf(1.5) * 0.05
@@ -591,6 +745,31 @@ impl ModelLibrary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blender_lod0_catalog_covers_all_variants_within_mesh_budget() {
+        let models = parse_world_catalog(WORLD_MODELS).expect("Blender world-object catalog parses");
+        assert_eq!(models.len(), ObjectKind::ALL.len() * VARIANTS as usize);
+        for kind in ObjectKind::ALL {
+            for variant in 0..VARIANTS {
+                let key = format!("world_{}_{}", object_kind_key(kind), variant);
+                let mesh = models.get(&key).unwrap_or_else(|| panic!("missing Blender model {key}"));
+                assert!(mesh.vertex_count() > 0, "{key} has no geometry");
+                assert!(mesh.vertex_count() < 3_000, "{key} exceeds the 3,000-vertex budget: {}", mesh.vertex_count());
+                assert_eq!(mesh.positions.len(), mesh.normals.len(), "{key} normals");
+                assert_eq!(mesh.positions.len(), mesh.colors.len(), "{key} colors");
+                assert_eq!(mesh.positions.len(), mesh.uvs.len(), "{key} UVs");
+                assert_eq!(mesh.positions.len(), mesh.surfaces.len(), "{key} surfaces");
+                assert!(mesh.positions.iter().flatten().all(|value| value.is_finite()), "{key} has a non-finite vertex");
+                assert!(mesh.indices.iter().all(|&index| (index as usize) < mesh.vertex_count()), "{key} has an invalid index");
+                if kind.class() == corrosion_world::objects::ObjectClass::Rock {
+                    assert!(mesh.surfaces.iter().all(|surface| surface[1] == 0.0), "{key} should not sway");
+                } else {
+                    assert!(mesh.surfaces.iter().any(|surface| surface[1] > 0.0), "{key} should sway");
+                }
+            }
+        }
+    }
 
     #[test]
     fn every_model_builds_and_lods_get_cheaper() {

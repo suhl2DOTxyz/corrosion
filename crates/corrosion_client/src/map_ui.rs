@@ -25,7 +25,7 @@ impl Plugin for MapPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MapImage>()
             .add_systems(OnEnter(AppState::InGame), start_render)
-            .add_systems(Update, (finish_render, toggle_map).run_if(in_state(AppState::InGame)))
+            .add_systems(Update, (finish_render, update_map_loading.after(finish_render), toggle_map).run_if(in_state(AppState::InGame)))
             .add_systems(OnEnter(InGameMenu::Map), spawn_map)
             .add_systems(Update, move_marker.run_if(in_state(InGameMenu::Map)));
     }
@@ -101,9 +101,11 @@ fn spawn_render(map: &mut MapImage, world: &GameWorld) {
     let slot = Arc::new(Mutex::new(None));
     map.pending = Some(Arc::clone(&slot));
     std::thread::spawn(move || {
+        let started = std::time::Instant::now();
         let pixels = render_map(&generator, MAP_PX);
         if let Ok(mut s) = slot.lock() {
             *s = Some(pixels);
+            info!("Island map pixels rendered in {:.2}s", started.elapsed().as_secs_f32());
         }
     });
 }
@@ -136,6 +138,7 @@ fn finish_render(mut map: ResMut<MapImage>, mut images: ResMut<Assets<Image>>, w
     );
     map.image = Some(images.add(image));
     map.pending = None;
+    info!("Island map image is ready");
 }
 
 fn toggle_map(binds: Res<Keybinds>, keys: Res<ButtonInput<KeyCode>>, state: Res<State<InGameMenu>>, mut next: ResMut<NextState<InGameMenu>>) {
@@ -152,7 +155,17 @@ fn toggle_map(binds: Res<Keybinds>, keys: Res<ButtonInput<KeyCode>>, state: Res<
 #[derive(Component)]
 struct PlayerMarker;
 
+#[derive(Component)]
+struct MapRoot;
+
+#[derive(Component)]
+struct MapLoading;
+
 fn spawn_map(mut commands: Commands, map: Res<MapImage>) {
+    spawn_map_panel(&mut commands, map.image.clone());
+}
+
+fn spawn_map_panel(commands: &mut Commands, image: Option<Handle<Image>>) {
     commands
         .spawn((
             Node {
@@ -167,11 +180,12 @@ fn spawn_map(mut commands: Commands, map: Res<MapImage>) {
             },
             BackgroundColor(Color::srgba(0.02, 0.02, 0.02, 0.75)),
             GlobalZIndex(40),
+            MapRoot,
             DespawnOnExit(InGameMenu::Map),
         ))
         .with_children(|root| {
-            let Some(image) = map.image.clone() else {
-                root.spawn(text("Drawing the map…", 18.0, theme::TEXT_DIM));
+            let Some(image) = image else {
+                root.spawn((text("Drawing the map…", 18.0, theme::TEXT_DIM), MapLoading));
                 return;
             };
             root.spawn((
@@ -197,6 +211,19 @@ fn spawn_map(mut commands: Commands, map: Res<MapImage>) {
             });
             root.spawn(text("Yellow: you  ·  Red: hostile ruins  ·  Green: trading posts  ·  Brown: roads  ·  M or Esc: close", 14.0, theme::TEXT_DIM));
         });
+}
+
+/// If the user opened the map while its background render was still running,
+/// replace the loading panel as soon as the generated image becomes available.
+fn update_map_loading(
+    mut commands: Commands,
+    map: Res<MapImage>,
+    loading: Query<Entity, With<MapLoading>>,
+    roots: Query<Entity, With<MapRoot>>,
+) {
+    let (Some(image), Ok(_), Ok(root)) = (map.image.clone(), loading.single(), roots.single()) else { return };
+    commands.entity(root).despawn();
+    spawn_map_panel(&mut commands, Some(image));
 }
 
 fn move_marker(world: Option<Res<GameWorld>>, player: Query<&Motor, With<LocalPlayer>>, mut marker: Query<&mut Node, With<PlayerMarker>>) {

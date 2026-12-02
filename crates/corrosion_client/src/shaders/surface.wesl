@@ -65,11 +65,20 @@ fn fragment(
     let dp2 = dpdy(p);
     let duv1 = dpdx(tuv);
     let duv2 = dpdy(tuv);
-    let detail = textureSampleGrad(detail_array, detail_sampler, tuv, layer, duv1, duv2).rgb * (1.0 / 0.3);
+    let camera_distance = length(p - view_bindings::view.world_position.xyz);
     // Normal-map detail is invisible beyond a few dozen metres.
-    let use_normals = surface_params.y > 0.5 && length(p - view_bindings::view.world_position.xyz) < 70.0;
+    let use_normals = surface_params.y > 0.5 && camera_distance < 70.0;
 
     if (s > 0) {
+        var detail = textureSampleGrad(detail_array, detail_sampler, tuv, layer, duv1, duv2).rgb * (1.0 / 0.3);
+        // A rotated, broader sample breaks up obvious repetition on nearby objects.
+        // Keep the extra fetch off at Low quality and at distances where detail is tiny.
+        if (surface_params.y > 0.5 && camera_distance < 55.0) {
+            let rot = mat2x2<f32>(0.83, 0.55, -0.55, 0.83) * 0.31;
+            let macro_uv = rot * tuv + vec2<f32>(0.37, 0.11);
+            let macro_detail = textureSampleGrad(detail_array, detail_sampler, macro_uv, layer, rot * duv1, rot * duv2).rgb * (1.0 / 0.3);
+            detail = mix(detail, macro_detail, 0.28);
+        }
         pbr_input.material.base_color = vec4<f32>(pbr_input.material.base_color.rgb * detail, 1.0);
         pbr_input.material.perceptual_roughness = roughness[s];
 
