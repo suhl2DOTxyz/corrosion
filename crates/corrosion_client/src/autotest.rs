@@ -75,8 +75,9 @@ fn check_weakpoint_marker(mut commands: Commands, mut at: ResMut<Autotest>, mark
         at.done |= 1 << 31;
         let visible = markers.iter().any(|marker| marker.id == tree.id);
         at.check(visible, "weakpoint X marker appears after the first tree hit");
-        if visible {
-            let path = take_test_screenshot(&mut commands, &mut at, "weakpoint_tree");
+        if visible
+            && let Some(path) = take_test_screenshot(&mut commands, &mut at, "weakpoint_tree")
+        {
             info!("AUTOTEST screenshot {}", path.display());
         }
     }
@@ -95,8 +96,9 @@ fn check_rock_glint(mut commands: Commands, mut at: ResMut<Autotest>, markers: Q
         at.done |= 1 << 31;
         let visible = markers.iter().any(|marker| marker.id == rock.id && marker.class == ObjectClass::Rock);
         at.check(visible, "mined rock shows a white glint");
-        if visible {
-            let path = take_test_screenshot(&mut commands, &mut at, "weakpoint_rock_glint");
+        if visible
+            && let Some(path) = take_test_screenshot(&mut commands, &mut at, "weakpoint_rock_glint")
+        {
             info!("AUTOTEST screenshot {}", path.display());
         }
     }
@@ -259,12 +261,15 @@ fn count_sounds(mut at: ResMut<Autotest>, mut sfx: MessageReader<crate::audio::P
     }
 }
 
-fn take_test_screenshot(commands: &mut Commands, at: &mut Autotest, name: &str) -> PathBuf {
+fn take_test_screenshot(commands: &mut Commands, at: &mut Autotest, name: &str) -> Option<PathBuf> {
+    if std::env::var_os("CORROSION_AUTOTEST_NO_SCREENSHOTS").is_some() {
+        return None;
+    }
     at.shots += 1;
     let path = at.out_dir.join(format!("{:02}_{name}.png", at.shots));
     let _ = std::fs::create_dir_all(&at.out_dir);
     commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path.clone()));
-    path
+    Some(path)
 }
 
 fn dropped_item_animation_test(
@@ -306,8 +311,9 @@ fn dropped_item_animation_test(
                     let spun = spin_dot < 0.999;
                     if bobbed && spun {
                         at.check(true, "dropped items bob and spin");
-                        let path = take_test_screenshot(&mut commands, &mut at, "dropped_item_animation");
-                        info!("AUTOTEST screenshot {}", path.display());
+                        if let Some(path) = take_test_screenshot(&mut commands, &mut at, "dropped_item_animation") {
+                            info!("AUTOTEST screenshot {}", path.display());
+                        }
                         at.done |= 1 << 2;
                         at.dropped_item_pose = None;
                     } else {
@@ -558,6 +564,9 @@ fn drive(
     let loaded = streamer.as_ref().is_some_and(|s| s.stats.pending == 0 && s.stats.loaded > 30);
     let out_dir = at.out_dir.clone();
     let mut shot = |at: &mut Autotest, name: &str| {
+        if std::env::var_os("CORROSION_AUTOTEST_NO_SCREENSHOTS").is_some() {
+            return;
+        }
         at.shots += 1;
         let path = out_dir.join(format!("{:02}_{name}.png", at.shots));
         let _ = std::fs::create_dir_all(&out_dir);
@@ -1443,10 +1452,12 @@ fn other_player_check(
         let tag = labels.iter().any(|(t, v)| t.0 == "Wanderer" && v.get());
         at.check(tag, "other players have a name tag");
         at.check(held.iter().any(|h| Some(h.0) == pickaxe), "other players hold their item");
-        at.shots += 1;
-        let path = at.out_dir.join(format!("{:02}_other_player.png", at.shots));
-        info!("AUTOTEST screenshot {}", path.display());
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        if std::env::var_os("CORROSION_AUTOTEST_NO_SCREENSHOTS").is_none() {
+            at.shots += 1;
+            let path = at.out_dir.join(format!("{:02}_other_player.png", at.shots));
+            info!("AUTOTEST screenshot {}", path.display());
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
     }
     let gone_bit = 1 << 30;
     if at.timer >= 61.6 && at.done & gone_bit == 0 {

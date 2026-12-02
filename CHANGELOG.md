@@ -14,7 +14,8 @@ this file only records what changed and when.
   average, 25.9 FPS p5), but the p5 is below the 30 FPS target. A full all-effects-off A/B measured
   55.6/37.5; `NO_SKY`-only measured 26.0/19.9, while a viewmodel-only run was invalidated by a berry
   seed assertion. The `NO_SKY` run had system load 5.57 and a 79 °C CPU package, so these results are
-  not comparable enough to attribute the spikes. Repeat on an idle system before changing defaults.
+  not comparable enough to attribute the spikes. `CORROSION_AUTOTEST_NO_SCREENSHOTS=1` now skips
+  all image readbacks, including the remote-player capture, while preserving gameplay checks.
 
 - **Harvest weakpoints.** Trees and mineable rocks have eight stable, rotating target locations; a
   server-confirmed hit within 0.28 m doubles tool damage. The current index is saved in `NodeStates`,
