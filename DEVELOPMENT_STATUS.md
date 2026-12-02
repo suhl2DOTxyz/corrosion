@@ -1,13 +1,13 @@
 # CORROSION — Development Status
 
-_Last updated: 2026-12-01 (Phases 1–8 complete; multiplayer features and shoreline polish)_
+_Last updated: 2026-12-02 (Phases 1–8 complete; multiplayer features, shoreline polish and procedural wildlife models)_
 
 ## Build status
 
 | Check | Result |
 |---|---|
 | `cargo build` | ✅ clean, no warnings |
-| `cargo test --workspace` | ✅ all 210 tests pass (incl. 17 real-UDP client/server integration tests) |
+| `cargo test --workspace` | ✅ all 229 tests pass (incl. 17 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
 | `corrosion --autotest DIR` | ✅ Full run passes at 1600×900 Medium (40.0 FPS avg, 30.3 p5) and 1920×1080 Low. Capture-heavy Low run: 55.4 avg / 25.9 p5; screenshot-free Low run: 53.5 avg / 31.3 p5, meeting the 30 FPS gameplay target. |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
@@ -107,6 +107,10 @@ lighting, fog, sea, menus, settings persistence, debug overlay, screenshots.
   damage by tier (melee barely scratches stone/metal), projectile ballistics, weapon spread.
 - `corrosion_gameplay::ai`: deer, rabbit (passive), wolf (hostile), bear (defensive); idle/roam/
   flee/chase/attack/return state machine; crouching halves detection; per-biome spawn weights.
+- Client character models are generated in Rust and shared: deer, wolves and bears use faceted
+  fur-textured body masses, tapered limbs and distinct facial features; remote survivors use rounded
+  cloth-textured torsos, tapered limbs, faces and hands. Dropped items also use a rounded pack mesh.
+  Mesh validity, indices and material-surface assignments are covered by client unit tests.
 - Server: one combat system for melee + ranged + projectiles (sub-stepped, server simulated),
   reload, ammo, durability; hits resolve against terrain, objects, structures, players, animals and
   corpses; kill attribution; death drops a lootable bag; wildlife population manager (spawns out of

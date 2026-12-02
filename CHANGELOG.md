@@ -4,6 +4,16 @@ Every change to this repository gets an entry here (newest first).
 What works and what is planned lives in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md);
 this file only records what changed and when.
 
+## 2026-12-02
+
+- **Procedural character model pass.** Rebuilt deer, wolves, bears and remote survivors in Rust
+  without Blender: rounded low-poly bodies, tapered limbs, clearer faces, hands, muzzles, ears and
+  antlers; reused existing fur/cloth textures and shared-mesh rendering. Dropped-item visuals now
+  use a rounded pack mesh too. Added mesh-finiteness, index, attribute and surface tests. Verified:
+  `cargo test --workspace` (229 passed) and
+  `cargo clippy --workspace --all-targets -- -D warnings` clean. Not visually inspected: no
+  isolated virtual display runner was available, and no foreground game was launched.
+
 ## 2026-12-01
 
 - **Developer workflow.** CORROSION GUI/autotest launches are run as background processes, not in

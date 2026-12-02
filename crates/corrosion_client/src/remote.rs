@@ -98,15 +98,31 @@ fn animal_parts(species: Species) -> (MeshBuilder, MeshBuilder, [Vec3; 4]) {
     match species {
         Species::Deer => {
             let c = [0.55, 0.4, 0.25];
-            cuboid(&mut body, Vec3::new(-0.17, 0.75, -0.55), Vec3::new(0.17, 1.15, 0.5), c);
-            cuboid(&mut body, Vec3::new(-0.15, 0.78, -0.5), Vec3::new(0.15, 0.85, 0.45), [0.8, 0.72, 0.6]);
-            body.cylinder(Vec3::new(0.0, 1.05, -0.45), Vec3::new(0.0, 1.45, -0.7), 0.09, 0.07, 5, c, &mut rng, false);
-            cuboid(&mut body, Vec3::new(-0.08, 1.38, -0.95), Vec3::new(0.08, 1.52, -0.65), c);
+            body.blob(Vec3::new(0.0, 0.96, 0.12), Vec3::new(0.23, 0.31, 0.53), true, 0.05, c, &mut rng, |_, _| None);
+            body.blob(Vec3::new(0.0, 1.0, -0.27), Vec3::new(0.22, 0.29, 0.3), true, 0.04, shade(c, 0.94), &mut rng, |_, _| None);
+            body.blob(Vec3::new(0.0, 0.78, 0.08), Vec3::new(0.19, 0.12, 0.42), false, 0.04, [0.76, 0.68, 0.56], &mut rng, |_, _| None);
+            body.cylinder(Vec3::new(0.0, 1.04, -0.4), Vec3::new(0.0, 1.52, -0.66), 0.15, 0.095, 6, c, &mut rng, false);
+            body.blob(Vec3::new(0.0, 1.57, -0.7), Vec3::new(0.14, 0.16, 0.2), true, 0.035, c, &mut rng, |_, _| None);
+            body.blob(Vec3::new(0.0, 1.51, -0.86), Vec3::new(0.095, 0.075, 0.16), false, 0.03, [0.68, 0.52, 0.36], &mut rng, |_, _| None);
+            body.surface = Surface::Plain;
+            body.blob(Vec3::new(0.0, 1.54, -1.0), Vec3::splat(0.045), false, 0.0, [0.18, 0.13, 0.1], &mut rng, |_, _| None);
             for s in [-1.0f32, 1.0] {
-                body.cylinder(Vec3::new(s * 0.05, 1.5, -0.72), Vec3::new(s * 0.25, 1.85, -0.75), 0.02, 0.015, 3, [0.75, 0.68, 0.55], &mut rng, false);
-                body.cylinder(Vec3::new(s * 0.15, 1.68, -0.74), Vec3::new(s * 0.18, 1.82, -0.9), 0.015, 0.01, 3, [0.75, 0.68, 0.55], &mut rng, false);
+                body.surface = Surface::Plain;
+                body.blob(Vec3::new(s * 0.125, 1.61, -0.79), Vec3::new(0.025, 0.03, 0.022), false, 0.0, [0.08, 0.055, 0.035], &mut rng, |_, _| None);
+                body.surface = Surface::Hide;
+                body.cylinder(Vec3::new(s * 0.09, 1.65, -0.64), Vec3::new(s * 0.3, 1.79, -0.53), 0.055, 0.018, 4, [0.58, 0.4, 0.25], &mut rng, false);
+                body.surface = Surface::Plain;
+                let antler = [0.72, 0.62, 0.43];
+                let base = Vec3::new(s * 0.06, 1.68, -0.65);
+                let crown = Vec3::new(s * 0.27, 1.91, -0.63);
+                body.cylinder(base, crown, 0.025, 0.012, 4, antler, &mut rng, false);
+                body.cylinder(Vec3::new(s * 0.2, 1.82, -0.64), Vec3::new(s * 0.39, 1.99, -0.62), 0.016, 0.008, 4, antler, &mut rng, false);
+                body.cylinder(Vec3::new(s * 0.26, 1.9, -0.63), Vec3::new(s * 0.25, 2.08, -0.62), 0.014, 0.006, 4, antler, &mut rng, false);
+                body.surface = Surface::Hide;
             }
-            cuboid(&mut leg, Vec3::new(-0.04, -0.78, -0.04), Vec3::new(0.04, 0.0, 0.04), [0.45, 0.32, 0.2]);
+            leg.cylinder(Vec3::new(0.0, -0.78, 0.0), Vec3::ZERO, 0.027, 0.048, 5, [0.45, 0.32, 0.2], &mut rng, true);
+            leg.surface = Surface::Plain;
+            leg.cylinder(Vec3::new(0.0, -0.81, 0.0), Vec3::new(0.0, -0.69, 0.0), 0.045, 0.042, 5, [0.16, 0.12, 0.09], &mut rng, true);
             (body, leg, [Vec3::new(-0.12, 0.8, -0.4), Vec3::new(0.12, 0.8, -0.4), Vec3::new(-0.12, 0.8, 0.38), Vec3::new(0.12, 0.8, 0.38)])
         }
         Species::Rabbit => {
@@ -122,14 +138,22 @@ fn animal_parts(species: Species) -> (MeshBuilder, MeshBuilder, [Vec3; 4]) {
         }
         Species::Wolf => {
             let c = [0.46, 0.45, 0.43];
-            cuboid(&mut body, Vec3::new(-0.15, 0.45, -0.45), Vec3::new(0.15, 0.78, 0.45), c);
-            cuboid(&mut body, Vec3::new(-0.13, 0.62, -0.75), Vec3::new(0.13, 0.86, -0.45), c);
-            cuboid(&mut body, Vec3::new(-0.06, 0.62, -0.95), Vec3::new(0.06, 0.74, -0.75), [0.36, 0.35, 0.34]);
+            body.blob(Vec3::new(0.0, 0.63, 0.02), Vec3::new(0.22, 0.29, 0.57), true, 0.05, c, &mut rng, |_, _| None);
+            body.blob(Vec3::new(0.0, 0.64, -0.34), Vec3::new(0.23, 0.32, 0.31), true, 0.04, shade(c, 0.91), &mut rng, |_, _| None);
+            body.cylinder(Vec3::new(0.0, 0.72, -0.45), Vec3::new(0.0, 0.87, -0.75), 0.19, 0.14, 6, c, &mut rng, false);
+            body.blob(Vec3::new(0.0, 0.9, -0.78), Vec3::new(0.19, 0.19, 0.23), true, 0.04, c, &mut rng, |_, _| None);
+            body.blob(Vec3::new(0.0, 0.82, -0.98), Vec3::new(0.12, 0.095, 0.2), false, 0.03, [0.38, 0.36, 0.34], &mut rng, |_, _| None);
+            body.surface = Surface::Plain;
+            body.blob(Vec3::new(0.0, 0.84, -1.14), Vec3::new(0.07, 0.055, 0.06), false, 0.0, [0.11, 0.1, 0.09], &mut rng, |_, _| None);
             for s in [-1.0f32, 1.0] {
-                cuboid(&mut body, Vec3::new(s * 0.08 - 0.03, 0.86, -0.62), Vec3::new(s * 0.08 + 0.03, 0.96, -0.56), c);
+                body.surface = Surface::Plain;
+                body.blob(Vec3::new(s * 0.17, 0.91, -0.88), Vec3::new(0.028, 0.035, 0.025), false, 0.0, [0.06, 0.055, 0.05], &mut rng, |_, _| None);
+                body.surface = Surface::Hide;
+                body.cylinder(Vec3::new(s * 0.1, 1.02, -0.69), Vec3::new(s * 0.14, 1.23, -0.74), 0.09, 0.012, 4, shade(c, 0.8), &mut rng, true);
             }
-            body.cylinder(Vec3::new(0.0, 0.72, 0.45), Vec3::new(0.0, 0.55, 0.85), 0.07, 0.04, 5, c, &mut rng, true);
-            cuboid(&mut leg, Vec3::new(-0.045, -0.48, -0.045), Vec3::new(0.045, 0.0, 0.045), [0.4, 0.39, 0.37]);
+            body.cylinder(Vec3::new(0.0, 0.69, 0.48), Vec3::new(0.0, 0.49, 0.88), 0.075, 0.035, 5, c, &mut rng, true);
+            leg.cylinder(Vec3::new(0.0, -0.48, 0.0), Vec3::ZERO, 0.052, 0.082, 5, [0.4, 0.39, 0.37], &mut rng, true);
+            leg.blob(Vec3::new(0.0, -0.45, -0.025), Vec3::new(0.085, 0.07, 0.12), false, 0.04, [0.35, 0.34, 0.32], &mut rng, |_, _| None);
             (body, leg, [Vec3::new(-0.1, 0.5, -0.33), Vec3::new(0.1, 0.5, -0.33), Vec3::new(-0.1, 0.5, 0.33), Vec3::new(0.1, 0.5, 0.33)])
         }
         Species::Trader => {
@@ -168,12 +192,18 @@ fn animal_parts(species: Species) -> (MeshBuilder, MeshBuilder, [Vec3; 4]) {
         Species::Bear => {
             let c = [0.25, 0.19, 0.14];
             body.blob(Vec3::new(0.0, 0.95, 0.05), Vec3::new(0.48, 0.45, 0.85), true, 0.06, c, &mut rng, |_, _| None);
+            body.blob(Vec3::new(0.0, 1.06, -0.42), Vec3::new(0.4, 0.48, 0.43), true, 0.05, shade(c, 0.9), &mut rng, |_, _| None);
             body.blob(Vec3::new(0.0, 1.15, -0.85), Vec3::new(0.28, 0.26, 0.28), true, 0.05, c, &mut rng, |_, _| None);
-            cuboid(&mut body, Vec3::new(-0.1, 1.02, -1.25), Vec3::new(0.1, 1.15, -1.05), [0.4, 0.32, 0.24]);
+            body.blob(Vec3::new(0.0, 1.06, -1.08), Vec3::new(0.16, 0.12, 0.22), false, 0.03, [0.4, 0.32, 0.24], &mut rng, |_, _| None);
+            body.surface = Surface::Plain;
+            body.blob(Vec3::new(0.0, 1.1, -1.27), Vec3::new(0.075, 0.06, 0.055), false, 0.0, [0.1, 0.075, 0.06], &mut rng, |_, _| None);
             for s in [-1.0f32, 1.0] {
-                body.blob(Vec3::new(s * 0.18, 1.4, -0.82), Vec3::splat(0.07), false, 0.0, c, &mut rng, |_, _| None);
+                body.blob(Vec3::new(s * 0.23, 1.37, -0.87), Vec3::splat(0.08), false, 0.0, c, &mut rng, |_, _| None);
+                body.blob(Vec3::new(s * 0.22, 1.2, -1.02), Vec3::new(0.025, 0.03, 0.025), false, 0.0, [0.06, 0.045, 0.035], &mut rng, |_, _| None);
             }
-            cuboid(&mut leg, Vec3::new(-0.11, -0.62, -0.11), Vec3::new(0.11, 0.0, 0.11), [0.21, 0.16, 0.12]);
+            body.surface = Surface::Hide;
+            leg.cylinder(Vec3::new(0.0, -0.62, 0.0), Vec3::ZERO, 0.13, 0.17, 6, [0.21, 0.16, 0.12], &mut rng, true);
+            leg.blob(Vec3::new(0.0, -0.57, -0.035), Vec3::new(0.16, 0.1, 0.19), false, 0.04, [0.19, 0.14, 0.1], &mut rng, |_, _| None);
             (body, leg, [Vec3::new(-0.28, 0.62, -0.5), Vec3::new(0.28, 0.62, -0.5), Vec3::new(-0.28, 0.62, 0.55), Vec3::new(0.28, 0.62, 0.55)])
         }
     }
@@ -215,23 +245,51 @@ fn cuboid(m: &mut MeshBuilder, min: Vec3, max: Vec3, color: [f32; 3]) {
     m.quad(p(a.x, a.y, a.z), p(a.x, b.y, a.z), p(b.x, b.y, a.z), p(b.x, a.y, a.z), color);
 }
 
+fn shade(color: [f32; 3], factor: f32) -> [f32; 3] {
+    color.map(|channel| channel * factor)
+}
+
+#[cfg(test)]
+mod procedural_model_tests {
+    use super::*;
+
+    #[test]
+    fn quadruped_meshes_have_finite_textured_geometry() {
+        for species in [Species::Deer, Species::Wolf, Species::Bear] {
+            let (body, legs, hips) = animal_parts(species);
+            for mesh in [&body, &legs] {
+                assert!(mesh.vertex_count() > 0, "{species:?} has an empty mesh");
+                assert_eq!(mesh.positions.len(), mesh.normals.len());
+                assert_eq!(mesh.positions.len(), mesh.uvs.len());
+                assert_eq!(mesh.positions.len(), mesh.surfaces.len());
+                assert!(mesh.positions.iter().flatten().all(|v| v.is_finite()), "{species:?} has a non-finite vertex");
+                assert!(mesh.indices.iter().all(|&i| (i as usize) < mesh.vertex_count()), "{species:?} has an invalid index");
+            }
+            assert!(body.surfaces.iter().any(|s| s[0] == Surface::Hide as u8 as f32), "{species:?} body lost its fur texture");
+            assert!(hips.iter().all(|p| p.is_finite()), "{species:?} has a non-finite leg anchor");
+        }
+    }
+
+    #[test]
+    fn remote_human_meshes_have_valid_geometry_and_clothing_surfaces() {
+        let (torso, head, legs, arms, bag) = human_parts();
+        for mesh in [&torso, &head, &legs, &arms, &bag] {
+            assert!(mesh.vertex_count() > 0);
+            assert_eq!(mesh.positions.len(), mesh.normals.len());
+            assert_eq!(mesh.positions.len(), mesh.uvs.len());
+            assert_eq!(mesh.positions.len(), mesh.surfaces.len());
+            assert!(mesh.positions.iter().flatten().all(|v| v.is_finite()));
+            assert!(mesh.indices.iter().all(|&i| (i as usize) < mesh.vertex_count()));
+        }
+        assert!(torso.surfaces.iter().any(|s| s[0] == Surface::Cloth as u8 as f32));
+        assert!(legs.surfaces.iter().any(|s| s[0] == Surface::Cloth as u8 as f32));
+        assert!(arms.surfaces.iter().any(|s| s[0] == Surface::Cloth as u8 as f32));
+        assert!(bag.surfaces.iter().any(|s| s[0] == Surface::Hide as u8 as f32));
+    }
+}
+
 fn build_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
-    let shirt = [0.36, 0.33, 0.27];
-    let trousers = [0.2, 0.2, 0.22];
-    let skin = [0.72, 0.55, 0.43];
-    let cloth = || MeshBuilder { surface: Surface::Cloth, ..Default::default() };
-    let mut torso = cloth();
-    cuboid(&mut torso, Vec3::new(-0.24, 0.9, -0.13), Vec3::new(0.24, 1.52, 0.13), shirt);
-    let mut head = MeshBuilder::default();
-    let mut rng = Pcg32::new(7);
-    head.blob(Vec3::new(0.0, 1.7, 0.0), Vec3::new(0.15, 0.17, 0.16), true, 0.05, skin, &mut rng, |_, _| None);
-    let mut leg = cloth();
-    cuboid(&mut leg, Vec3::new(-0.09, -0.88, -0.1), Vec3::new(0.09, 0.0, 0.1), trousers);
-    let mut arm = cloth();
-    cuboid(&mut arm, Vec3::new(-0.07, -0.66, -0.07), Vec3::new(0.07, 0.0, 0.07), shirt);
-    let mut bag = MeshBuilder { surface: Surface::Hide, ..Default::default() };
-    cuboid(&mut bag, Vec3::new(-0.18, 0.0, -0.14), Vec3::new(0.18, 0.24, 0.14), [0.5, 0.42, 0.3]);
-    cuboid(&mut bag, Vec3::new(-0.05, 0.24, -0.05), Vec3::new(0.05, 0.31, 0.05), [0.4, 0.33, 0.24]);
+    let (torso, head, leg, arm, bag) = human_parts();
     commands.insert_resource(HumanMeshes {
         torso: meshes.add(to_mesh(torso)),
         head: meshes.add(to_mesh(head)),
@@ -239,6 +297,43 @@ fn build_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
         arm: meshes.add(to_mesh(arm)),
         bag: meshes.add(to_mesh(bag)),
     });
+}
+
+fn human_parts() -> (MeshBuilder, MeshBuilder, MeshBuilder, MeshBuilder, MeshBuilder) {
+    let shirt = [0.36, 0.33, 0.27];
+    let trousers = [0.2, 0.2, 0.22];
+    let skin = [0.72, 0.55, 0.43];
+    let mut rng = Pcg32::new(7);
+
+    let mut torso = MeshBuilder { surface: Surface::Cloth, ..Default::default() };
+    torso.blob(Vec3::new(0.0, 1.2, 0.0), Vec3::new(0.25, 0.33, 0.17), true, 0.025, shirt, &mut rng, |_, _| None);
+    for x in [-0.13, 0.13] {
+        torso.blob(Vec3::new(x, 1.16, -0.15), Vec3::new(0.075, 0.075, 0.04), false, 0.015, [0.28, 0.26, 0.22], &mut rng, |_, _| None);
+    }
+
+    let mut head = MeshBuilder::default();
+    head.blob(Vec3::new(0.0, 1.7, 0.0), Vec3::new(0.15, 0.17, 0.16), true, 0.04, skin, &mut rng, |_, _| None);
+    for s in [-1.0f32, 1.0] {
+        head.blob(Vec3::new(s * 0.148, 1.69, -0.005), Vec3::new(0.035, 0.055, 0.045), false, 0.0, skin, &mut rng, |_, _| None);
+        head.blob(Vec3::new(s * 0.06, 1.73, -0.145), Vec3::new(0.018, 0.024, 0.014), false, 0.0, [0.08, 0.055, 0.04], &mut rng, |_, _| None);
+    }
+    head.blob(Vec3::new(0.0, 1.67, -0.16), Vec3::new(0.035, 0.04, 0.035), false, 0.0, [0.55, 0.37, 0.29], &mut rng, |_, _| None);
+
+    let mut leg = MeshBuilder { surface: Surface::Cloth, ..Default::default() };
+    leg.cylinder(Vec3::new(0.0, -0.86, 0.0), Vec3::ZERO, 0.065, 0.105, 6, trousers, &mut rng, true);
+    leg.surface = Surface::Plain;
+    leg.blob(Vec3::new(0.0, -0.82, -0.045), Vec3::new(0.085, 0.055, 0.14), false, 0.025, [0.16, 0.14, 0.12], &mut rng, |_, _| None);
+
+    let mut arm = MeshBuilder { surface: Surface::Cloth, ..Default::default() };
+    arm.cylinder(Vec3::new(0.0, -0.66, 0.0), Vec3::ZERO, 0.052, 0.08, 6, shirt, &mut rng, true);
+    arm.surface = Surface::Plain;
+    arm.blob(Vec3::new(0.0, -0.63, -0.02), Vec3::new(0.057, 0.06, 0.06), false, 0.02, skin, &mut rng, |_, _| None);
+
+    let mut bag = MeshBuilder { surface: Surface::Hide, ..Default::default() };
+    bag.blob(Vec3::new(0.0, 0.14, 0.02), Vec3::new(0.18, 0.15, 0.14), true, 0.025, [0.5, 0.42, 0.3], &mut rng, |_, _| None);
+    bag.surface = Surface::Cloth;
+    cuboid(&mut bag, Vec3::new(-0.12, 0.06, -0.125), Vec3::new(0.12, 0.18, -0.08), [0.4, 0.33, 0.24]);
+    (torso, head, leg, arm, bag)
 }
 
 fn reset(mut map: ResMut<RemoteMap>, mut time: ResMut<ServerTime>) {
