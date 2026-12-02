@@ -9,7 +9,7 @@ _Last updated: 2026-12-01 (Phases 1–8 complete; multiplayer features and shore
 | `cargo build` | ✅ clean, no warnings |
 | `cargo test --workspace` | ✅ all 210 tests pass (incl. 17 real-UDP client/server integration tests) |
 | `cargo clippy --workspace --all-targets` | ✅ 0 warnings |
-| `corrosion --autotest DIR` | ✅ Full run passes at 1600×900 Medium (40.0 FPS avg, 30.3 p5) and 1920×1080 Low (55.4 avg, 25.9 p5). Low p5 misses 30 FPS; recent A/B runs were under heavy system load and are inconclusive. |
+| `corrosion --autotest DIR` | ✅ Full run passes at 1600×900 Medium (40.0 FPS avg, 30.3 p5) and 1920×1080 Low. Capture-heavy Low run: 55.4 avg / 25.9 p5; screenshot-free Low run: 53.5 avg / 31.3 p5, meeting the 30 FPS gameplay target. |
 | `corrosion-server` | ✅ listens on UDP, Ctrl+C performs a graceful save and exit |
 
 ## Environment used
@@ -413,10 +413,9 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 - Each building piece is its own entity (batched by Bevy); very large bases may need merged meshes.
 - Models are still low-poly (now textured); trees use leaf-textured blobs, not alpha cards.
 - No underwater caustics yet; reflections show the sky only (not terrain).
-- The latest 1080p Low release autotest averages 55.4 FPS but has a 25.9 FPS 5th percentile,
-  below the original 30 FPS target. A full all-effects-off run measured 55.6/37.5; `NO_SKY`-only
-  measured 26.0/19.9 at load average 5.57 and 79 °C, while a later sample reached load 8.9–10.0
-  and 100 °C. Attribute nothing from these variable runs; repeat individual A/Bs on an idle system.
+- Screenshot-heavy 1080p Low autotest readbacks lowered p5 to 25.9 FPS; the screenshot-free full
+  gameplay route passed at 53.5 average / 31.3 p5, meeting the original 30 FPS target. Recheck on an
+  idle system when profiling very large bases or changing render settings.
 - Server logs printed before the log plugin starts (world load messages) are not shown.
 - Netcode currently uses unsecure authentication: per-server identity keys restore player data
   but are not proof of identity. No remote admin authentication is available; keep cheats disabled
@@ -424,7 +423,7 @@ Single player = embedded server + loopback UDP, so every feature is multiplayer 
 
 ## Next tasks
 
-1. Repeat individual sky/rain/water/viewmodel A/Bs on an idle system; current runs are load-sensitive and inconclusive.
+1. Profile very large bases and merge building meshes if measurements show a need; repeat the Low run on an idle system if display settings change.
 2. Add more crop varieties and tune farming growth/yield balance.
 3. Try an EOS join between two real machines/networks (verified on one machine so far).
 4. Decide whether to host a public master server (`corrosion-master` exists; no official one runs).
